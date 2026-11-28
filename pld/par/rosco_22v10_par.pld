@@ -1,0 +1,45 @@
+Name     rosco_22v10_par ;
+PartNo   ATF22V10C ;
+Date     2026-11-21 ;
+Revision 01 ;
+Designer AI Collaborator djrm ;
+Company  Open Source ;
+Assembly Expansion Board PLD #2 ;
+Location U_PLD2 ;
+Device   G22V10 ;
+
+/* ========================================================================= */
+/* Inputs: Daisy-Chained Master Select + Low Address & R/W                   */
+/* ========================================================================= */
+PIN 1  = CARD_CS;    /* From PLD #1 Pin 20 (Active-Low Master Card Select)   */
+PIN 2  = A4;         /* Address Line 4 (High = $5x Parallel, Low = $4x)      */
+PIN 3  = A3;         /* Address Line 3                                       */
+PIN 4  = A2;         /* Address Line 2                                       */
+PIN 5  = A1;         /* Address Line 1                                       */
+PIN 6  = RW;         /* Read / Write (High = Read, Low = Write)              */
+
+/* ========================================================================= */
+/* Outputs: 74HCT541 Output Enables & 74HCT574 Edge-Triggered Clocks         */
+/* ========================================================================= */
+PIN 14 = nIN_A_OE;   /* To 74HCT541 #1 Pins 1 & 19 (/OE1, /OE2) at $F00051   */
+PIN 15 = OUT_A_CP;   /* To 74HCT574 #1 Pin 11 (CP Clock) at $F00053          */
+PIN 16 = nIN_B_OE;   /* To 74HCT541 #2 Pins 1 & 19 (/OE1, /OE2) at $F00055   */
+PIN 17 = OUT_B_CP;   /* To 74HCT574 #2 Pin 11 (CP Clock) at $F00057          */
+
+/* ========================================================================= */
+/* Decoding ($F00051, $F00053, $F00055, $F00057)                             */
+/* ========================================================================= */
+PAR_ACTIVE = !CARD_CS & A4 & !A3;
+
+SEL_51     = PAR_ACTIVE & !A2 & !A1;   /* $00F00051 : 74HCT541 #1 Read       */
+SEL_53     = PAR_ACTIVE & !A2 &  A1;   /* $00F00053 : 74HCT574 #1 Write      */
+SEL_55     = PAR_ACTIVE &  A2 & !A1;   /* $00F00055 : 74HCT541 #2 Read       */
+SEL_57     = PAR_ACTIVE &  A2 &  A1;   /* $00F00057 : 74HCT574 #2 Write      */
+
+/* Active-Low Output Enables for 74HCT541 Input Buffers                      */
+nIN_A_OE   = !(SEL_51 & RW);
+nIN_B_OE   = !(SEL_55 & RW);
+
+/* Low during Write, Rising Edge (0->1) at end of cycle latches 74HCT574     */
+OUT_A_CP   = !(SEL_53 & !RW);
+OUT_B_CP   = !(SEL_57 & !RW);

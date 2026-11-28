@@ -1,0 +1,130 @@
+# Kemojo IKBD Resident Driver (TSR) for `rosco_m68k`
+
+A Terminate-and-Stay-Resident (TSR) driver for **rosco_m68k** systems (**MC68000, MC68010, MC68020, and MC68030**, tested on Firmware v2.42) that connects a **Kemojo USB-to-Serial Keyboard & Mouse interface** to DUART Channel B at **115200 bps** and merges its keyboard input seamlessly with the primary serial console (Channel A).
+
+Once installed at boot, both the primary serial terminal and the Kemojo keyboard work simultaneously across `sdfat_menu`, EhBASIC, and standalone `rosco_m68k` binaries.
+
+---
+
+## Features
+
+* **Universal `m68k` CPU Compatibility:** Compiled for `68000` with a runtime vector-trapped instruction cache flush (`CACR`) so the exact same binary runs on plain 68000/68010 boards as well as 68020/68030 boards.
+* **Dual-Input Console Merging:** Accepts keystrokes interchangeably from DUART Channel A (serial terminal) and DUART Channel B (Kemojo keyboard).
+* **Full Firmware v2.42 & Legacy Support:** Hooks both the FW 2.42 character device vectors (`_EFP_INPUTCHAR` / `_EFP_CHECKCHAR`) and legacy ROM vectors (`_EFP_RECVCHAR` / `_EFP_CHECKINPUT`).
+* **Atari ST IKBD Protocol & ANSI Arrow Decoding:** Translates make/break scancodes with full **Left/Right Shift**, **Caps Lock**, **Control (`Ctrl+A`–`Ctrl+Z`)**, and **Alt** state tracking, plus **Up/Down/Left/Right arrow keys** mapped to standard 3-byte ANSI escape sequences (`ESC [ A`–`D`).
+* **Self-Contained High-RAM TSR:** Relocates a compact (~712-byte), pure position-independent assembly driver to protected high RAM (`0x000FE000` on a 1 MB board).
+* **Warm-Boot Bypass Chain-Loader:** Loads `/SHELL.BIN` directly from the SD card via a high-RAM trampoline so the firmware never executes a warm boot that would reset the System Data Block (`EFP`) vectors.
+
+---
+
+## Hardware Setup
+
+1. **Serial Port:** Connect the Kemojo adapter to **DUART Channel B** (the second serial header on the `rosco_m68k` XR68C681 DUART).
+2. **Wiring & Logic Levels:**
+   * Kemojo **TX** $\rightarrow$ `rosco_m68k` **RXB**
+   * Kemojo **GND** $\rightarrow$ `rosco_m68k` **GND**
+   * **5V TTL** logic levels (do not connect RS-232 $\pm 12\text{V}$ levels directly without a level shifter).
+3. **Baud Rate:** Configure the Kemojo interface for **115200 bps, 8N1**.
+
+---
+
+## Building from Source
+
+### Prerequisites
+* `rosco_m68k` GCC toolchain (`m68k-elf-rosco-gcc`)
+* `rosco_m68k` SDK libraries (`libsdfat`, `libmachine`, `libprintf`, `libcstdlib`)
+
+### Project Files
+* `kmain.c` — High-RAM TSR installer, CPU-safe cache flush, and `/SHELL.BIN` chain-loader.
+* `ikbd_tsr_resident.S` — Position-independent 68000 assembly driver, IKBD state machine, keymaps, and 16-byte ASCII ring buffer.
+* `Makefile` — Build script configured with `CPU=68000` and `EXTRA_LIBS=-lsdfat`.
+
+### Compile
+```bash
+make clean && make
+```
+This produces `kemojo_ikbd.bin`.
+
+---
+
+## Installation & Usage (Auto-Boot Setup)
+
+Because `rosco_m68k` firmware resets the `EFP` vector table during a warm boot, the TSR is designed to run first at boot and chain-load your SD card shell directly:
+
+1. **Prepare your SD Card:**
+   * Rename your existing boot shell binary (`sdfat_menu.bin` / `ROSCODE1.BIN`) on the root of the SD card to **`SHELL.BIN`**.
+   * Copy the compiled **`kemojo_ikbd.bin`** to the root of the SD card and rename it to **`ROSCODE1.BIN`**.
+2. **Boot the System:**
+   * Power on or press Reset on your `rosco_m68k`.
+   * The ROM bootloader loads `ROSCODE1.BIN`, installs the TSR at `0x000FE000`, hooks the console input vectors, and automatically launches `/SHELL.BIN`.
+3. **Use Both Keyboards:**
+   * Navigate the SD Card Menu, drop to the `/>` shell prompt, or launch EhBASIC and other programs—typing on either your serial terminal or Kemojo keyboard works out of the box.
+
+*(Note: Running the installer binary a second time while already resident safely detects the `'IKBD'` signature in high RAM and skips duplicate installation before chain-loading `/SHELL.BIN`.)*
+
+---
+
+## Technical Specification
+
+### 1. Memory Map (1 MB RAM Configuration)
+
+| Address Range | Size | Purpose |
+| :--- | :--- | :--- |
+| `0x00000000` – `0x000004FF` | 1.25 KB | `m68k` Exception Vectors & System Data Block (`EFP` pointers) |
+| `0x00028000` / `0x00040000` | Variable | Standard program load area (`_LOAD_ADDRESS` for `/SHELL.BIN`) |
+| `0x00080000` | ~33 KB | Temporary staging buffer used during `/SHELL.BIN` SD read |
+| `0x000FE000` – `0x000FE2C7` | ~712 B | **Resident IKBD TSR (`tsr_blob_start` .. `tsr_blob_end`)** |
+| `0x000FE800` – `0x000FE843` | 68 B | Temporary copy-and-jump trampoline for `/SHELL.BIN` launch |
+| `0x000FF000` – `0x00100000` | 4 KB | Supervisor Stack Guard (`SP` top of RAM) |
+
+*Top-of-RAM detection dynamically reads the initial Supervisor Stack Pointer (`SP`) and rounds up to the nearest 64 KB boundary (`(SP + 0xFFFF) & ~0xFFFF`), placing the TSR 8 KB below physical RAM top.*
+
+### 2. XR68C681 DUART Channel B Configuration
+
+Channel B is initialized independently of Channel A (preserving the firmware's shared `ACR` baud generator configuration):
+
+* **Base Address:** `0x00F00001` (odd-byte mapped)
+* **Baud Rate:** `115200 bps` (`CSRB = 0x88` with XR68C681 Rx/Tx extend bits enabled via `CRB = 0x80` and `CRB = 0xA0`)
+* **Framing:** `8N1`, normal mode, no hardware flow control (`MR1B = 0x13`, `MR2B = 0x07`)
+* **Polling Registers:**
+  * Channel A Status / Data: `DUART_SRA` (`0x00F00003`), `DUART_RHRA` (`0x00F00007`)
+  * Channel B Status / Data: `DUART_SRB` (`0x00F00013`), `DUART_RHRB` (`0x00F00017`)
+
+### 3. IKBD Protocol State Machine
+
+Incoming bytes on `DUART_RHRB` are parsed on every `CHECKINPUT` or `RECVCHAR` call:
+
+* **Mouse Packets (3 Bytes):**
+  * **Byte 1 (`0xF8`–`0xFB`):** Relative mouse header (`0xF8 | buttons`, bit 1 = Left, bit 0 = Right).
+  * **Byte 2 (`int8_t`):** Signed X delta (`dx`).
+  * **Byte 3 (`int8_t`):** Signed Y delta (`dy`).
+  * *(Mouse bytes are cleanly consumed by the state machine so they never inject stray characters into the keyboard buffer.)*
+* **Keyboard Events (1 Byte):**
+  * **Make (Key Down):** Bit 7 = `0` (`0x01`–`0x50`).
+  * **Break (Key Up):** Bit 7 = `1` (`scancode | 0x80`).
+  * **Tracked Modifiers:** `0x2A` (Left Shift), `0x36` (Right Shift), `0x1D` (Control), `0x38` (Alt), `0x3A` (Caps Lock toggle).
+  * **ANSI Arrow Keys:**
+    * **Up (`0x48`):** `ESC [ A` (`0x1B, 0x5B, 0x41`)
+    * **Down (`0x50`):** `ESC [ B` (`0x1B, 0x5B, 0x42`)
+    * **Right (`0x4D`):** `ESC [ C` (`0x1B, 0x5B, 0x43`)
+    * **Left (`0x4B`):** `ESC [ D` (`0x1B, 0x5B, 0x44`)
+  * **Output Queue:** Translated ASCII characters and multi-byte escape sequences are pushed into a 32-byte circular FIFO (`ST_KBUF`) inside `tsr_state_area`.
+
+### 4. Firmware EFP Vector Hooks
+
+During installation, the loader patches four System Data Block vectors to point to the relocated entry points in high RAM:
+
+| Vector Symbol | Role | Target Handler |
+| :--- | :--- | :--- |
+| `_EFP_CHECKINPUT` | Legacy non-blocking input poll | `tsr_efp_checkinput` |
+| `_EFP_RECVCHAR` | Legacy blocking character read | `tsr_efp_recvchar` |
+| `_EFP_CHECKCHAR` | FW 2.42 active device input poll | `tsr_efp_checkinput` |
+| `_EFP_INPUTCHAR` | FW 2.42 active device character read | `tsr_efp_recvchar` |
+
+Both handlers preserve registers `D1–D3/A0–A1` and return zero-extended 32-bit values in `D0.L` (`0`/`1` for status checks, `0x000000XX` ASCII character for reads).
+
+---
+
+## License
+
+MIT License — compatible with `rosco_m68k` software examples.

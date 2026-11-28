@@ -1,0 +1,165 @@
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+#include <machine.h>
+#include <sdfat.h>
+#include <fat_filelib.h>
+
+extern uint8_t tsr_blob_start[];
+extern uint8_t tsr_blob_end[];
+extern uint8_t tsr_efp_checkinput[];
+extern uint8_t tsr_efp_recvchar[];
+extern uint8_t tsr_state_area[];
+
+#define TSR_RESERVE_SZ  0x1000  /* 4 KB TSR block */
+#define STACK_GUARD_SZ  0x1000  /* Leave 4 KB at very top of RAM for supervisor stack */
+#define STAGING_ADDR    0x00080000UL
+
+typedef void (*tsr_entry_fn)(void);
+
+static void print_hex32(uint32_t v) {
+    const char hex[] = "0123456789ABCDEF";
+    for (int i = 28; i >= 0; i -= 4) {
+        mcPrintchar(hex[(v >> i) & 0x0F]);
+    }
+}
+
+static uint32_t detect_ram_top(void) {
+    uint32_t sp;
+    __asm__ volatile ("move.l %%sp, %0" : "=r"(sp));
+    return (sp + 0xFFFFUL) & ~0xFFFFUL;
+}
+
+/* Safely flush instruction cache on 68020/68030; harmless no-op on 68000/68010 */
+static void flush_icache_safe(void) {
+    __asm__ volatile (
+        "move.l  0x00000010, %%a0\n\t"      /* Save Illegal Instruction vector (#4) */
+        "lea     1f(%%pc), %%a1\n\t"
+        "move.l  %%a1, 0x00000010\n\t"      /* Point vector #4 to fallback */
+        "move.l  %%sp, %%a1\n\t"            /* Save SP before potential exception frame */
+        ".word   0x4E7A, 0x0002\n\t"        /* movec %cacr, %d0 (traps to 1f on 68000) */
+        "ori.l   #0x0008, %%d0\n\t"         /* Set CI (Clear Instruction Cache) */
+        ".word   0x4E7B, 0x0002\n\t"        /* movec %d0, %cacr */
+        "1:\n\t"
+        "move.l  %%a1, %%sp\n\t"            /* Restore SP (discards 68000 exception frame) */
+        "move.l  %%a0, 0x00000010\n\t"      /* Restore original vector #4 */
+        : : : "d0", "a0", "a1", "cc", "memory"
+    );
+}
+
+/* Chain-load /SHELL.BIN from SD card into _LOAD_ADDRESS without warm-booting */
+static void chain_load_shell(uint32_t tsr_base) {
+    mcPrintln("Initializing SD card to chain-load /SHELL.BIN...");
+
+    if (!SD_FAT_initialize()) {
+        mcPrintln("ERROR: SD card initialization failed!");
+        return;
+    }
+
+    FL_FILE *f = fl_fopen("/SHELL.BIN", "r");
+    if (!f) {
+        mcPrintln("ERROR: /SHELL.BIN not found on SD card!");
+        return;
+    }
+
+    uint8_t *staging = (uint8_t *)STAGING_ADDR;
+    uint32_t total = 0;
+    int n;
+
+    while ((n = fl_fread(staging + total, 1, 4096, f)) > 0) {
+        total += (uint32_t)n;
+    }
+    fl_fclose(f);
+
+    mcPrint("Loaded /SHELL.BIN (0x");
+    print_hex32(total);
+    mcPrintln(" bytes). Launching...\r\n");
+
+    /* Safe 68000–68030 copy-and-jump trampoline placed at tsr_base + 0x800 */
+    static const uint16_t trampoline[] = {
+        0x227C, 0x0000, 0x0000, /*  0: movea.l #_LOAD_ADDRESS, %a1 (patched) */
+        0x207C, 0x0008, 0x0000, /*  3: movea.l #STAGING_ADDR, %a0 */
+        0x203C, 0x0000, 0x0000, /*  6: move.l  #total_longs, %d0   (patched) */
+        0x22D8,                 /*  9: .loop: move.l (%a0)+, (%a1)+ */
+        0x5380,                 /* 10: subq.l  #1, %d0 */
+        0x66FA,                 /* 11: bne.s   .loop */
+        0x2078, 0x0010,         /* 12: movea.l 0x0010.w, %a0       (save vec #4) */
+        0x43FA, 0x0012,         /* 14: lea     .done(%pc), %a1 */
+        0x21C9, 0x0010,         /* 16: move.l  %a1, 0x0010.w */
+        0x224F,                 /* 18: movea.l %sp, %a1 */
+        0x4E7A, 0x0002,         /* 19: movec   %cacr, %d0 */
+        0x0080, 0x0000, 0x0008, /* 21: ori.l   #0x0008, %d0 */
+        0x4E7B, 0x0002,         /* 24: movec   %d0, %cacr */
+        0x2E49,                 /* 26: .done: movea.l %a1, %sp */
+        0x21C8, 0x0010,         /* 27: move.l  %a0, 0x0010.w       (restore vec #4) */
+        0x4EF9, 0x0000, 0x0000  /* 29: jmp     _LOAD_ADDRESS        (patched) */
+    };
+
+    uint32_t load_addr   = (uint32_t)(uintptr_t)_LOAD_ADDRESS;
+    uint32_t total_longs = (total + 3) / 4;
+    uint16_t *tramp_dst  = (uint16_t *)(uintptr_t)(tsr_base + 0x800);
+
+    memcpy(tramp_dst, trampoline, sizeof(trampoline));
+    tramp_dst[1]  = (uint16_t)(load_addr >> 16);
+    tramp_dst[2]  = (uint16_t)(load_addr & 0xFFFF);
+    tramp_dst[7]  = (uint16_t)(total_longs >> 16);
+    tramp_dst[8]  = (uint16_t)(total_longs & 0xFFFF);
+    tramp_dst[30] = (uint16_t)(load_addr >> 16);
+    tramp_dst[31] = (uint16_t)(load_addr & 0xFFFF);
+
+    flush_icache_safe();
+
+    /* Jump to high-RAM trampoline (never returns, avoids warm boot!) */
+    ((void (*)(void))(uintptr_t)tramp_dst)();
+}
+
+void kmain(void) {
+    mcPrintln("==========================================");
+    mcPrintln(" rosco_m68k Kemojo IKBD Resident Driver   ");
+    mcPrintln("==========================================");
+
+    uint32_t cur_recv  = (uint32_t)(uintptr_t)_EFP_INPUTCHAR;
+    uint32_t blob_size = (uint32_t)(tsr_blob_end - tsr_blob_start);
+    uint32_t state_off = (uint32_t)(tsr_state_area - tsr_blob_start);
+    uint32_t ram_top   = detect_ram_top();
+    uint32_t tsr_base  = ram_top - STACK_GUARD_SZ - TSR_RESERVE_SZ;
+
+    /* Check if already installed */
+    uint32_t check_base = cur_recv - (uint32_t)(tsr_efp_recvchar - tsr_blob_start);
+    bool already_installed = false;
+
+    if (check_base >= 0x00080000 && check_base < ram_top) {
+        uint32_t magic = *(volatile uint32_t *)(uintptr_t)(check_base + state_off);
+        if (magic == 0x494B4244) {
+            already_installed = true;
+            mcPrintln("Kemojo IKBD TSR already active.");
+        }
+    }
+
+    if (!already_installed) {
+        memcpy((void *)(uintptr_t)tsr_base, tsr_blob_start, blob_size);
+        flush_icache_safe();
+
+        uint32_t off_check = (uint32_t)(tsr_efp_checkinput - tsr_blob_start);
+        uint32_t off_recv  = (uint32_t)(tsr_efp_recvchar - tsr_blob_start);
+
+        tsr_entry_fn relocated_init  = (tsr_entry_fn)(uintptr_t)(tsr_base + 0);
+        tsr_entry_fn relocated_check = (tsr_entry_fn)(uintptr_t)(tsr_base + off_check);
+        tsr_entry_fn relocated_recv  = (tsr_entry_fn)(uintptr_t)(tsr_base + off_recv);
+
+        relocated_init();
+
+        /* Patch both legacy and FW 2.42 console input vectors */
+        _EFP_CHECKINPUT = relocated_check;
+        _EFP_RECVCHAR   = relocated_recv;
+        _EFP_CHECKCHAR  = relocated_check;
+        _EFP_INPUTCHAR  = relocated_recv;
+
+        mcPrint("Installed TSR at: 0x");
+        print_hex32(tsr_base);
+        mcPrintln("");
+    }
+
+    /* Chain-load /SHELL.BIN directly without warm-booting */
+    chain_load_shell(tsr_base);
+}

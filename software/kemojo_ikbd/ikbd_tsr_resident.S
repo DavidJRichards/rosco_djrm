@@ -1,0 +1,307 @@
+| ============================================================================
+| Pure Position-Independent Resident Kemojo IKBD TSR for rosco_m68k (68030)
+| ============================================================================
+    .section .text.ikbd_tsr, "ax", @progbits
+    .align 2
+
+    .global tsr_blob_start
+    .global tsr_efp_checkinput
+    .global tsr_efp_recvchar
+    .global tsr_state_area
+    .global tsr_blob_end
+
+| DUART Hardware Register Addresses (XR68C681 on odd byte boundaries)
+.equ DUART_SRA,     0x00F00003
+.equ DUART_RHRA,    0x00F00007
+.equ DUART_MRB,     0x00F00011
+.equ DUART_SRB,     0x00F00013
+.equ DUART_CSRB,    0x00F00013
+.equ DUART_CRB,     0x00F00015
+.equ DUART_RHRB,    0x00F00017
+
+| State Block Offsets (relative to tsr_state_area)
+.equ ST_MAGIC,      0           | 4 bytes: 'IKBD' (0x494B4244)
+.equ ST_MODS,       4           | 1 byte:  bit0=LShift, bit1=RShift, bit2=Ctrl, bit3=Alt, bit4=Caps
+.equ ST_MSTATE,     5           | 1 byte:  0=idle, 1=dx, 2=dy
+.equ ST_MHDR,       6           | 1 byte:  mouse header byte
+.equ ST_KHEAD,      7           | 1 byte:  ring buffer head (0..15)
+.equ ST_KTAIL,      8           | 1 byte:  ring buffer tail (0..15)
+.equ ST_KBUF,       32          | 32 bytes: ASCII ring buffer
+
+tsr_blob_start:
+| ----------------------------------------------------------------------------
+| Entry 0 (+0x00): One-time initialization routine called by installer
+| ----------------------------------------------------------------------------
+    movem.l %d0-%d2/%a0-%a1, -(%sp)
+
+    lea     tsr_state_area(%pc), %a0
+    move.l  #0x494B4244, ST_MAGIC(%a0)  | Store 'IKBD' signature
+    clr.b   ST_MODS(%a0)
+    clr.b   ST_MSTATE(%a0)
+    clr.b   ST_MHDR(%a0)
+    clr.b   ST_KHEAD(%a0)
+    clr.b   ST_KTAIL(%a0)
+
+    | Configure XR68C681 DUART Channel B for 115200 8N1
+    move.b  #0x20, DUART_CRB            | Reset Receiver B
+    move.b  #0x30, DUART_CRB            | Reset Transmitter B
+    move.b  #0x10, DUART_CRB            | Reset MRB pointer to MR1B
+    move.b  #0x80, DUART_CRB            | Set Rx BRG Extend Bit (X=1)
+    move.b  #0xA0, DUART_CRB            | Set Tx BRG Extend Bit (X=1)
+    move.b  #0x13, DUART_MRB            | MR1B: 8N1, No RTS
+    move.b  #0x07, DUART_MRB            | MR2B: Normal mode, 1 stop bit
+    move.b  #0x88, DUART_CSRB           | 115200 bps
+    move.b  #0x05, DUART_CRB            | Enable Tx and Rx B
+
+    movem.l (%sp)+, %d0-%d2/%a0-%a1
+    rts
+
+| ----------------------------------------------------------------------------
+| Entry 1: EFP_CHECKINPUT (returns D0.L = 1 if input ready, 0 if empty)
+| ----------------------------------------------------------------------------
+tsr_efp_checkinput:
+    movem.l %d1-%d3/%a0-%a1, -(%sp)
+    bsr.w   pump_ikbd
+
+    lea     tsr_state_area(%pc), %a0
+    move.b  ST_KHEAD(%a0), %d0
+    cmp.b   ST_KTAIL(%a0), %d0
+    bne.s   .chk_ready                  | Kemojo ring buffer non-empty
+
+    btst    #0, DUART_SRA               | Check Channel A RxRDY
+    bne.s   .chk_ready
+
+    moveq   #0, %d0
+    movem.l (%sp)+, %d1-%d3/%a0-%a1
+    rts
+
+.chk_ready:
+    moveq   #1, %d0
+    movem.l (%sp)+, %d1-%d3/%a0-%a1
+    rts
+
+| ----------------------------------------------------------------------------
+| Entry 2: EFP_RECVCHAR (blocks until char ready on A or B, returns in D0.L)
+| ----------------------------------------------------------------------------
+tsr_efp_recvchar:
+    movem.l %d1-%d3/%a0-%a1, -(%sp)
+    lea     tsr_state_area(%pc), %a0
+
+.recv_loop:
+    bsr.w   pump_ikbd
+
+    moveq   #0, %d1
+    move.b  ST_KTAIL(%a0), %d1
+    cmp.b   ST_KHEAD(%a0), %d1
+    beq.s   .check_serial_a             | Kemojo buffer empty, check Channel A
+
+    | Pop character from Kemojo ring buffer
+    moveq   #0, %d0
+    move.b  ST_KBUF(%a0, %d1.w), %d0
+    addq.b  #1, %d1
+    and.b   #0x1F, %d1
+    move.b  %d1, ST_KTAIL(%a0)
+    movem.l (%sp)+, %d1-%d3/%a0-%a1
+    rts
+
+.check_serial_a:
+    btst    #0, DUART_SRA               | Check Channel A RxRDY
+    beq.s   .recv_loop
+
+    moveq   #0, %d0
+    move.b  DUART_RHRA, %d0
+    movem.l (%sp)+, %d1-%d3/%a0-%a1
+    rts
+
+| ----------------------------------------------------------------------------
+| Helper: Drain DUART Channel B, decode IKBD packets, queue ASCII keys
+| ----------------------------------------------------------------------------
+push_byte:
+    moveq   #0, %d2
+    move.b  ST_KHEAD(%a0), %d2
+    move.b  %d2, %d3
+    addq.b  #1, %d3
+    and.b   #0x1F, %d3
+    cmp.b   ST_KTAIL(%a0), %d3
+    beq.s   .push_full
+    move.b  %d1, ST_KBUF(%a0, %d2.w)
+    move.b  %d3, ST_KHEAD(%a0)
+.push_full:
+    rts
+
+pump_ikbd:
+    lea     tsr_state_area(%pc), %a0
+
+.pump_loop:
+    btst    #0, DUART_SRB               | Check Channel B RxRDY
+    beq.w   .pump_done
+
+    moveq   #0, %d0
+    move.b  DUART_RHRB, %d0             | Read incoming IKBD byte
+
+    | Check mouse packet state machine
+    move.b  ST_MSTATE(%a0), %d1
+    cmp.b   #1, %d1
+    beq.s   .mouse_dx
+    cmp.b   #2, %d1
+    beq.s   .mouse_dy
+
+    | State 0: Check for mouse header (0xF8..0xFB)
+    cmp.b   #0xF8, %d0
+    blo.s   .not_mouse
+    cmp.b   #0xFB, %d0
+    bhi.s   .not_mouse
+    move.b  %d0, ST_MHDR(%a0)
+    move.b  #1, ST_MSTATE(%a0)
+    bra.w   .pump_loop
+
+.mouse_dx:
+    move.b  #2, ST_MSTATE(%a0)
+    bra.w   .pump_loop
+
+.mouse_dy:
+    clr.b   ST_MSTATE(%a0)
+    bra.w   .pump_loop
+
+.not_mouse:
+    | Separate release bit (bit 7) and scancode (bits 0..6)
+    move.b  %d0, %d2                    | D2 = raw byte (bit 7 = released)
+    and.w   #0x7F, %d0                  | D0 = scancode (0..127)
+
+    | Check Modifier Scancodes
+    cmp.b   #0x2A, %d0                  | Left Shift
+    bne.s   .chk_rshift
+    moveq   #0, %d1
+    bra.s   .update_mod
+.chk_rshift:
+    cmp.b   #0x36, %d0                  | Right Shift
+    bne.s   .chk_ctrl
+    moveq   #1, %d1
+    bra.s   .update_mod
+.chk_ctrl:
+    cmp.b   #0x1D, %d0                  | Control
+    bne.s   .chk_alt
+    moveq   #2, %d1
+    bra.s   .update_mod
+.chk_alt:
+    cmp.b   #0x38, %d0                  | Alternate
+    bne.s   .chk_caps
+    moveq   #3, %d1
+
+.update_mod:
+    btst    #7, %d2
+    bne.s   .clear_mod
+    bset    %d1, ST_MODS(%a0)
+    bra.w   .pump_loop
+.clear_mod:
+    bclr    %d1, ST_MODS(%a0)
+    bra.w   .pump_loop
+
+.chk_caps:
+    cmp.b   #0x3A, %d0                  | Caps Lock (toggle on key down only)
+    bne.s   .chk_arrows
+    btst    #7, %d2
+    bne.w   .pump_loop
+    bchg    #4, ST_MODS(%a0)
+    bra.w   .pump_loop
+.chk_arrows:
+    cmp.b   #0x48, %d0                  | Up
+    bne.s   .chk_down
+    moveq   #'A', %d1
+    bra.s   .send_arrow
+.chk_down:
+    cmp.b   #0x50, %d0                  | Down
+    bne.s   .chk_right
+    moveq   #'B', %d1
+    bra.s   .send_arrow
+.chk_right:
+    cmp.b   #0x4D, %d0                  | Right
+    bne.s   .chk_left
+    moveq   #'C', %d1
+    bra.s   .send_arrow
+.chk_left:
+    cmp.b   #0x4B, %d0                  | Left
+    bne.s   .regular_key
+    moveq   #'D', %d1
+
+.send_arrow:
+    btst    #7, %d2
+    bne.w   .pump_loop
+    move.b  %d1, -(%sp)
+    moveq   #27, %d1
+    bsr.w   push_byte
+    moveq   #'[', %d1
+    bsr.w   push_byte
+    move.b  (%sp)+, %d1
+    bsr.w   push_byte
+    bra.w   .pump_loop
+
+.regular_key:
+    btst    #7, %d2                     | Ignore key release for regular keys
+    bne.w   .pump_loop
+
+    cmp.w   #0x3C, %d0                  | Bounds check scancode table
+    bhs.w   .pump_loop
+
+    | Look up unshifted ASCII character
+    lea     keymap_normal(%pc), %a1
+    move.b  (%a1, %d0.w), %d1
+    beq.w   .pump_loop                  | Ignore unmapped keys
+
+    | Check Shift (bit 0 or bit 1)
+    move.b  ST_MODS(%a0), %d3
+    move.b  %d3, %d2
+    and.b   #0x03, %d2                  | D2 != 0 if LShift or RShift held
+    beq.s   .no_shift
+    lea     keymap_shift(%pc), %a1
+    move.b  (%a1, %d0.w), %d1
+.no_shift:
+
+    | Check Caps Lock (bit 4) for alphabetic keys ('a'..'z')
+    btst    #4, %d3
+    beq.s   .no_caps
+    lea     keymap_normal(%pc), %a1
+    move.b  (%a1, %d0.w), %d0           | Base unshifted char
+    cmp.b   #'a', %d0
+    blo.s   .no_caps
+    cmp.b   #'z', %d0
+    bhi.s   .no_caps
+    eor.b   #0x20, %d1                  | Toggle case
+.no_caps:
+
+    | Check Ctrl (bit 2) for letters ('a'..'z' -> 0x01..0x1A)
+    btst    #2, %d3
+    beq.s   .push_char
+    or.b    #0x20, %d1                  | Force lowercase
+    cmp.b   #'a', %d1
+    blo.s   .push_char
+    cmp.b   #'z', %d1
+    bhi.s   .push_char
+    sub.b   #('a' - 1), %d1
+
+.push_char:
+    bsr.w   push_byte
+    bra.w   .pump_loop
+
+.pump_done:
+    rts
+
+| ----------------------------------------------------------------------------
+| PC-Relative Keymap Tables (kept inside .text.ikbd_tsr)
+| ----------------------------------------------------------------------------
+keymap_normal:
+    .byte 0,   27,  '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 8,   9
+    .byte 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', 13,  0,   'a', 's'
+    .byte 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', 39,  '`', 0,   92,  'z', 'x', 'c', 'v'
+    .byte 'b', 'n', 'm', ',', '.', '/', 0,   '*', 0,   ' ', 0,   0
+
+keymap_shift:
+    .byte 0,   27,  '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', 8,   9
+    .byte 'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '{', '}', 13,  0,   'A', 'S'
+    .byte 'D', 'F', 'G', 'H', 'J', 'K', 'L', ':', '"', '~', 0,   '|', 'Z', 'X', 'C', 'V'
+    .byte 'B', 'N', 'M', '<', '>', '?', 0,   '*', 0,   ' ', 0,   0
+
+    .align 4
+tsr_state_area:
+    .space 64
+tsr_blob_end:

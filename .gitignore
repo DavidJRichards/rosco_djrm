@@ -53,3 +53,24 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+
+# djrm
+*.DS_Store
+*.bin
+*.zip
+*.dis
+*.sym
+*.csv
+software/memmon/pld/*
+Software/pld/*
+Software/back*
+*.doc
+*.lst
+*.mx
+*.pdf
+*.pla
+*.sim
+*.wcp
+*.log
+*.abs

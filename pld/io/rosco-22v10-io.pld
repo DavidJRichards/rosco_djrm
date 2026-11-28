@@ -1,0 +1,91 @@
+Name     rosco_22v10_io ;
+PartNo   ATF22V10C ;
+Date     2026-11-19 ;
+Revision 27 ;
+Designer AI Collaborator djrm ;
+Company  Open Source ;
+Assembly None ;
+Location Motherboard JP3 ;
+Device   G22V10 ;
+
+/* ========================================================================= */
+/* Inputs: System Bus Control Lines (Pins 1-11, 13)                          */
+/* ========================================================================= */
+PIN 1  = IOSEL;      /* Maps to JP3 Pin 16 (Motherboard IO Select)           */
+PIN 2  = A5;         /* Address Line 5                                        */
+PIN 3  = A4;         /* Address Line 4                                        */
+PIN 4  = LDS;        /* Hardware Lower Data Strobe (Active-Low -> A0 = 1)     */
+PIN 5  = A3;         /* Address Line 3                                        */
+PIN 6  = A2;         /* Address Line 2                                        */
+PIN 7  = A1;         /* Address Line 1                                        */
+PIN 8  = AS;         /* Address Strobe (Active Low)                           */
+PIN 9  = RW;         /* Read / Write (High = Read, Low = Write)               */
+PIN 10 = A6;         /* Address Line 6 (Gates card above DUART $F00000-$F0003F)*/
+PIN 11 = SIGNAL_IN2; /* Direct hardware test input 2                          */
+PIN 13 = D2_IN;      /* JP3 Pin 64 (D2 input for 1-Wire write)                */
+
+/* ========================================================================= */
+/* Outputs & Bidirectional Ports (Pins 14-23 = 10 Macrocells)                */
+/* ========================================================================= */
+PIN 14 = D0;         /* Bidirectional Data line 0 (8 product terms)           */
+PIN 15 = D1;         /* Bidirectional Data line 1 (10 product terms)          */
+PIN 16 = OW_LATCH;   /* Physical Latch for 1-Wire DS (12 terms - Leave Open)  */
+PIN 17 = SCL_LATCH;  /* Physical Latch for I2C SCL   (14 terms - Leave Open)  */
+PIN 18 = SDA_LATCH;  /* Physical Latch for I2C SDA   (16 terms - Leave Open)  */
+PIN 19 = DSACK0;     /* Open-Drain /DTACK (via 1N4148 diode to JP3 Pin 57)    */
+PIN 20 = CARD_CS;    /* Active-Low Master Card Select (14 terms - Leave Open) */
+PIN 21 = SDA;        /* Native Open-Drain I2C SDA (+4.7k pullup, 12 terms)    */
+PIN 22 = SCL;        /* Native Open-Drain I2C SCL (+4.7k pullup, 10 terms)    */
+PIN 23 = OW_DQ;      /* Native Open-Drain 1-Wire DS (to Tiny RTC DS, 8 terms) */
+
+/* Field Definitions: Standard MSB-to-LSB [A6..A1, !LDS] (Bit 6 = A6, Bit 0 = !LDS) */
+FIELD io_addr = [A6, A5, A4, A3, A2, A1, !LDS];
+
+/* ========================================================================= */
+/* Address Decoding Logic ($F00043..$F0004F + $F00051..$F00057)              */
+/* ========================================================================= */
+BUS_VALID = !IOSEL & !AS;
+
+MATCH_I2C    = BUS_VALID & io_addr:'h'43; /* $F00043: I2C (D0..1) + 1-Wire (D2) */
+MATCH_LEDS   = BUS_VALID & io_addr:'h'4D; /* $F0004D: Button Read (Bit 1)       */
+MATCH_SINGLE = BUS_VALID & io_addr:'h'4F; /* $F0004F: Loopback / 1-Wire Read    */
+
+/* Parallel Card Addresses ($F00051, $F00053, $F00055, $F00057)               */
+MATCH_PAR    = BUS_VALID & (io_addr:'h'51 # io_addr:'h'53 # io_addr:'h'55 # io_addr:'h'57);
+
+/* Pin 20: Active-Low Master Card Select (drives DSACK0 & routes to PLD #2)  */
+CARD_CS      = !(MATCH_I2C # MATCH_LEDS # MATCH_SINGLE # MATCH_PAR);
+
+/* Single-Product-Term Open-Drain /DSACK0 (covers BOTH PLD #1 and PLD #2!)   */
+DSACK0.oe    = !CARD_CS;
+DSACK0       = 'b'0;
+
+/* Port 0 ($F00043): I2C (Bits 0..1) + Dedicated 1-Wire (Bit 2)              */
+WRITE_I2C = MATCH_I2C & !RW;
+READ_I2C  = MATCH_I2C & RW;
+
+SDA_LATCH = (D0 & WRITE_I2C) # (SDA_LATCH & !WRITE_I2C);
+SCL_LATCH = (D1 & WRITE_I2C) # (SCL_LATCH & !WRITE_I2C);
+OW_LATCH  = (D2_IN & WRITE_I2C) # (OW_LATCH & !WRITE_I2C);
+
+/* Single-Product-Term Open-Drain Drivers                                    */
+SDA.oe = !SDA_LATCH;
+SDA    = 'b'0;
+
+SCL.oe = !SCL_LATCH;
+SCL    = 'b'0;
+
+OW_DQ.oe = !OW_LATCH;
+OW_DQ    = 'b'0;
+
+/* Port 3 ($F0004D): Read Button on Pin 11 (Bit 1) / Write Status            */
+READ_LEDS   = MATCH_LEDS & RW;
+READ_SINGLE = MATCH_SINGLE & RW;
+
+/* Single-Product-Term Tri-State Data Bus Control (strictly $4x reads only!) */
+D0.oe = !CARD_CS & !A4 & RW;
+D1.oe = !CARD_CS & !A4 & RW;
+
+/* Read SDA on $43, SDA_LATCH on $4F, and Button (SIGNAL_IN2) on $4D Bit 1   */
+D0 = (SDA & READ_I2C) # (SDA_LATCH & READ_SINGLE);
+D1 = (SCL & READ_I2C) # (OW_DQ & READ_SINGLE) # (SIGNAL_IN2 & READ_LEDS);
