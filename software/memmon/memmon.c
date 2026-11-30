@@ -281,6 +281,41 @@ static void cmd_scan(char *args) {
     }
 }
 
+static void cmd_go(char *args) {
+    uint32_t addr = 0x00E10000UL; /* Default execution address */
+    char *trimmed = skip_spaces(args);
+
+    if (*trimmed != '\0') {
+        if (!parse_hex(&trimmed, &addr)) {
+            e68Println("Usage: go [hex_addr]  (default 0x00E10000)");
+            return;
+        }
+    }
+
+    if ((addr & 1UL) != 0) {
+        e68Println("Error: Execution address must be even.");
+        return;
+    }
+
+    uint16_t first_word = 0;
+    if (!safe_read16(addr, &first_word)) {
+        e68Print("[BUS ERROR] No memory/ROM mapped at 0x");
+        print_hex32(addr);
+        e68Println("");
+        return;
+    }
+
+    e68Print("Executing at 0x");
+    print_hex32(addr);
+    e68Println("...");
+
+    flush_caches();
+
+    void (*entry)(void) = (void (*)(void))addr;
+    entry();
+
+    e68Println("Returned to monitor.");
+}
 
 static void print_help(void) {
     e68Println("\r\n--- rosco_m68k Pro (68030) Monitor ---");
@@ -301,6 +336,7 @@ static void print_help(void) {
     e68Println("  temp / owid            - Read DS18B20 temp / 64-bit ROM ID");
     e68Println("  irqtest [2|3|5|6]      - Test JP3 IRQ with DS1307 1Hz SQW");
     e68Println("  btnirq                 - Debounced button interrupt on IRQ3");
+    e68Println("  go [addr]              - Execute code (default 0x00E10000)");
     e68Println("  c / f / cls / q / ?    - Cache/Flush/Cls/Quit/Help\r\n");
 }
 
@@ -384,6 +420,10 @@ void kmain(void) {
         }
         if (strncmp(p, "scan", 4) == 0 && (*(p + 4) == '\0' || *(p + 4) == ' ')) {
             cmd_scan(p + 4);
+            continue;
+        }
+        if (strncmp(p, "go", 2) == 0 && (*(p + 2) == '\0' || *(p + 2) == ' ')) {
+            cmd_go(p + 2);
             continue;
         }
 	if (strncmp(p, "pldtest", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) { if (check_exp_board()) cmd_pldtest(); continue; }
