@@ -189,3 +189,21 @@ The diagnostic utility is built against the `rosco_m68k` SDK (`easy68k` + `machi
 | `rtc [YY MM DD HH MM SS]` | Read or set DS1307 RTC (`0x68`) in BCD | `rtc 26 11 18 22 21 30` |
 | `ee24 <addr16> [val]` | Read 16 bytes or write 1 byte to 24C32 (`0x50`) | `ee24 0100 a5` |
 | `c` / `f` / `cls` / `q` / `?` | Toggle D-Cache / Flush Caches / Clear / Quit / Help | `c` |
+| `load <file> [addr]` | Load a binary/ROM file from SD card into RAM without executing (default `0x00028000`) |
+| `dis [addr] [lines]` | Disassemble 68000/68030 instructions safely across mapped memory |
+| `go [addr]` | Flush caches and call code at `addr` (default `0x00E10000`) |
+| `partest [ms]` | Walking-1 output sweep (`74HCT574` @ `$F00053`) & live input monitor (`74HCT541` @ `$F00051`) |
+## Recent Updates
+
+### Monitor & Code Execution Tools
+* **SD Card File Loader (`load <file> [addr]`):** Mounts FAT32 SD media via `libsdfat` and loads flat binary or ROM images into RAM (defaulting to `0x00028000`) without executing them, flushes the 68030 instruction/data caches, and enforces dynamic RAM ceiling protection above the live stack and resident TSRs.
+* **Interactive 68000/68030 Disassembler (`dis [addr] [lines]`):** Disassembles instructions in place from RAM or ROM using bus-error-safe 16-bit fetches (`safe_read16`), allowing full inspection of loaded images (such as EmuTOS builds) right up to unmapped memory boundaries.
+* **Subroutine Execution (`go [addr]`):** Flushes the 68030 caches, verifies bus presence and even address alignment, and calls code at the target address (defaulting to `0x00E10000`) with clean `RTS` return support back to the `030>` prompt.
+* **Flexible Number Parser:** Supports default hexadecimal input (`300000`), standard hex prefixes (`0x300000`, `$F00053`), and explicit decimal prefixes (`#512`, `0d250`) across all commands.
+
+### Dual-PLD Parallel I/O Expansion (`partest`)
+* **PLD #1 (`rosco_22v10_io` Rev 27) & PLD #2 (`rosco_22v10_par` Rev 01):** Daisy-chains `/CARD_CS` and open-drain `/DSACK0` to decode two 8-bit parallel port pairs alongside the existing I2C, 1-Wire, and `/IRQ2` hardware:
+  * **Port A:** `74HCT541 #1` 8-bit input buffer at `0x00F00051` and `74HCT574 #1` 8-bit output latch at `0x00F00053`
+  * **Port B:** `74HCT541 #2` 8-bit input buffer at `0x00F00055` and `74HCT574 #2` 8-bit output latch at `0x00F00057`
+* **Parallel Port Verification (`partest [ms]`):** Runs an 8-bit walking-1 output sweep on `0x00F00053` with automatic loopback detection against `0x00F00051`, followed by a real-time hex + binary input monitor.
+* **Shared `rosco_hw/` Driver Library:** Centralizes `rosco_parallel`, `rosco_i2c`, `rosco_rtc_ee`, `rosco_ds18b20`, `rosco_io_irq`, and `_TIMER_100HZ`-calibrated `rosco_delay` drivers across both `memmon` and `exptest`, with graceful `BERR` detection when the expansion board is unplugged.

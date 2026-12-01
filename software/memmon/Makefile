@@ -15,8 +15,9 @@ $(info NOTE: Using ROSCO_M68K_DIR libs in: $(ROSCO_M68K_DIR))
 endif
 
 -include $(ROSCO_M68K_DIR)/code/software/software.mk
+EXTRA_CFLAGS=-O1 -fsigned-char -Wno-missing-field-initializers -Wno-pedantic -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough
 
-EXTRA_LIBS=-leasy68k
+EXTRA_LIBS=-leasy68k -lsdfat
 
 SERIAL = /dev/tty.usbserial-2130
 BAUD   = 115200

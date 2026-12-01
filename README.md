@@ -7,6 +7,10 @@ rework of [68kDissasembler](https://github.com/sarnau/68kDisassembler) for Rosco
 
 [readme](software/disasm/readme.md)
 
+[symbols](software/disasm/symbols.md)
+
+[constants](software/disasm/constants.md)
+
 ## memmon
 
 Some handy machine code monitor type tools
@@ -25,7 +29,11 @@ Both utilities share a common library to access the expansion hardware in the ro
 
 ## Expnsion board hardware
 
-Prototype board with some I/O using pld for decoding
+### Schematic
+
+![schematic](images/hardware_schematic_v2.svg)
+
+### Prototype 
 
 ![prototype](images/prototype.png)
 

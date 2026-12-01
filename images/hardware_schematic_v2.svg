@@ -1,0 +1,265 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 920" width="1400" height="920" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">
+  <defs>
+    <style>
+      .bg { fill: #0d1117; }
+      .panel { fill: #161b22; stroke: #30363d; stroke-width: 1.5; rx: 8; }
+      .ic-body { fill: #1f242c; stroke: #58a6ff; stroke-width: 2; rx: 4; }
+      .ic-body-alt { fill: #1f242c; stroke: #3fb950; stroke-width: 2; rx: 4; }
+      .ic-body-par { fill: #1f242c; stroke: #d2a8ff; stroke-width: 2; rx: 4; }
+      .ic-body-per { fill: #1f242c; stroke: #ffa657; stroke-width: 2; rx: 4; }
+      .title { fill: #f0f6fc; font-size: 20px; font-weight: bold; }
+      .subtitle { fill: #8b949e; font-size: 13px; }
+      .sec-title { fill: #58a6ff; font-size: 14px; font-weight: bold; }
+      .sec-title-green { fill: #3fb950; font-size: 14px; font-weight: bold; }
+      .sec-title-purple { fill: #d2a8ff; font-size: 14px; font-weight: bold; }
+      .sec-title-orange { fill: #ffa657; font-size: 14px; font-weight: bold; }
+      .pin-txt { fill: #c9d1d9; font-size: 11px; }
+      .pin-num { fill: #8b949e; font-size: 10px; }
+      .net-lbl { fill: #79c0ff; font-size: 11px; font-weight: bold; }
+      .net-lbl-g { fill: #56d364; font-size: 11px; font-weight: bold; }
+      .net-lbl-p { fill: #d2a8ff; font-size: 11px; font-weight: bold; }
+      .net-lbl-o { fill: #ffa657; font-size: 11px; font-weight: bold; }
+      .wire-bus { stroke: #58a6ff; stroke-width: 1.8; fill: none; }
+      .wire-ctrl { stroke: #3fb950; stroke-width: 1.8; fill: none; }
+      .wire-par { stroke: #d2a8ff; stroke-width: 1.8; fill: none; }
+      .wire-ser { stroke: #ffa657; stroke-width: 1.8; fill: none; }
+      .wire-pwr { stroke: #f85149; stroke-width: 1.6; fill: none; }
+      .wire-gnd { stroke: #8b949e; stroke-width: 1.6; fill: none; }
+      .dot { fill: #f0f6fc; }
+    </style>
+    <marker id="arrow-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+    </marker>
+    <marker id="arrow-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+    </marker>
+    <marker id="arrow-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d2a8ff"/>
+    </marker>
+    <marker id="arrow-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#ffa657"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect class="bg" width="1400" height="920"/>
+
+  <!-- Header Banner -->
+  <rect class="panel" x="20" y="16" width="1360" height="64"/>
+  <text class="title" x="40" y="44">rosco_m68k Classic v2 (68030) — Dual-PLD Serial &amp; 8-Bit Parallel Expansion Schematic</text>
+  <text class="subtitle" x="40" y="65">U1: ATF22V10C (rosco_22v10_io Rev 27)  |  U2: ATF22V10C (rosco_22v10_par Rev 01)  |  U3/U5: 74HCT541 ($F00051/$55)  |  U4/U6: 74HCT574 ($F00053/$57)</text>
+
+  <!-- ===================================================================== -->
+  <!-- LEFT COLUMN: JP3 Expansion Header                                     -->
+  <!-- ===================================================================== -->
+  <rect class="panel" x="20" y="98" width="235" height="650"/>
+  <text class="sec-title" x="36" y="124">rosco_m68k JP3 Header</text>
+  <text class="subtitle" x="36" y="142">64-Pin Expansion Bus</text>
+
+  <rect class="ic-body" x="36" y="158" width="200" height="572"/>
+
+  <!-- JP3 Pins -->
+  <text class="pin-txt" x="50" y="185">JP3-16  /IOSEL</text>
+  <text class="pin-txt" x="50" y="210">JP3-18  /AS</text>
+  <text class="pin-txt" x="50" y="235">JP3-20  /LDS</text>
+  <text class="pin-txt" x="50" y="260">JP3-21  R/W</text>
+
+  <line x1="44" y1="276" x2="228" y2="276" stroke="#30363d"/>
+  <text class="pin-txt" x="50" y="298">JP3-7   A1</text>
+  <text class="pin-txt" x="50" y="323">JP3-8   A2</text>
+  <text class="pin-txt" x="50" y="348">JP3-9   A3</text>
+  <text class="pin-txt" x="50" y="373">JP3-10  A4</text>
+  <text class="pin-txt" x="50" y="398">JP3-11  A5</text>
+  <text class="pin-txt" x="50" y="423">JP3-12  A6</text>
+
+  <line x1="44" y1="438" x2="228" y2="438" stroke="#30363d"/>
+  <text class="pin-txt" x="50" y="462">JP3-64  D2</text>
+  <text class="pin-txt" x="50" y="487">JP3-63  D1</text>
+  <text class="pin-txt" x="50" y="512">JP3-62  D0</text>
+  <text class="pin-txt" x="50" y="542">JP3-57..64  D0..D7 (8-bit)</text>
+
+  <line x1="44" y1="560" x2="228" y2="560" stroke="#30363d"/>
+  <text class="pin-txt" x="50" y="586">JP3-57  /DSACK0</text>
+  <text class="pin-txt" x="50" y="616">JP3-28  /IRQ2</text>
+
+  <line x1="44" y1="636" x2="228" y2="636" stroke="#30363d"/>
+  <text class="pin-txt" fill="#f85149" x="50" y="666">JP3-1,2   +5V VCC</text>
+  <text class="pin-txt" fill="#8b949e" x="50" y="694">JP3-3,4   GND (0V)</text>
+
+  <!-- ===================================================================== -->
+  <!-- CENTER-LEFT: U1 (PLD #1) & U2 (PLD #2)                                -->
+  <!-- ===================================================================== -->
+  <!-- U1 Box -->
+  <rect class="panel" x="315" y="98" width="430" height="390"/>
+  <text class="sec-title-green" x="333" y="124">U1: ATF22V10C (PLD #1 — rosco_22v10_io Rev 27)</text>
+  <text class="subtitle" x="333" y="142">Master Address Decode ($F00043..$F00057) + I2C / 1-Wire</text>
+
+  <rect class="ic-body-alt" x="375" y="156" width="310" height="316"/>
+  <text class="sec-title-green" x="485" y="178">ATF22V10C</text>
+
+  <!-- U1 Left Pins -->
+  <text class="pin-num" x="383" y="200">1</text>  <text class="pin-txt" x="402" y="200">IOSEL</text>
+  <text class="pin-num" x="383" y="222">8</text>  <text class="pin-txt" x="402" y="222">/AS</text>
+  <text class="pin-num" x="383" y="244">4</text>  <text class="pin-txt" x="402" y="244">/LDS</text>
+  <text class="pin-num" x="383" y="266">9</text>  <text class="pin-txt" x="402" y="266">R/W</text>
+  <text class="pin-num" x="383" y="288">7</text>  <text class="pin-txt" x="402" y="288">A1</text>
+  <text class="pin-num" x="383" y="310">6</text>  <text class="pin-txt" x="402" y="310">A2</text>
+  <text class="pin-num" x="383" y="332">5</text>  <text class="pin-txt" x="402" y="332">A3</text>
+  <text class="pin-num" x="383" y="354">3</text>  <text class="pin-txt" x="402" y="354">A4</text>
+  <text class="pin-num" x="383" y="376">2</text>  <text class="pin-txt" x="402" y="376">A5</text>
+  <text class="pin-num" x="383" y="398">10</text> <text class="pin-txt" x="402" y="398">A6</text>
+  <text class="pin-num" x="383" y="420">13</text> <text class="pin-txt" x="402" y="420">D2_IN</text>
+  <text class="pin-num" x="383" y="442">11</text> <text class="pin-txt" x="402" y="442">SIGNAL_IN2</text>
+  <text class="pin-num" x="383" y="462">12</text> <text class="pin-txt" x="402" y="462">GND</text>
+
+  <!-- U1 Right Pins -->
+  <text class="pin-txt" x="625" y="200">VCC</text>       <text class="pin-num" x="665" y="200">24</text>
+  <text class="pin-txt" x="612" y="226">OW_DQ</text>     <text class="pin-num" x="665" y="226">23</text>
+  <text class="pin-txt" x="625" y="252">SCL</text>       <text class="pin-num" x="665" y="252">22</text>
+  <text class="pin-txt" x="625" y="278">SDA</text>       <text class="pin-num" x="665" y="278">21</text>
+  <text class="pin-txt" x="592" y="310">/CARD_CS</text>  <text class="pin-num" x="665" y="310">20</text>
+  <text class="pin-txt" x="598" y="342">/DSACK0</text>   <text class="pin-num" x="665" y="342">19</text>
+  <text class="pin-txt" x="586" y="370">SDA_LATCH</text> <text class="pin-num" x="665" y="370">18</text>
+  <text class="pin-txt" x="586" y="392">SCL_LATCH</text> <text class="pin-num" x="665" y="392">17</text>
+  <text class="pin-txt" x="592" y="414">OW_LATCH</text>  <text class="pin-num" x="665" y="414">16</text>
+  <text class="pin-txt" x="632" y="438">D1</text>        <text class="pin-num" x="665" y="438">15</text>
+  <text class="pin-txt" x="632" y="460">D0</text>        <text class="pin-num" x="665" y="460">14</text>
+
+  <!-- U2 Box -->
+  <rect class="panel" x="315" y="505" width="430" height="243"/>
+  <text class="sec-title-purple" x="333" y="531">U2: ATF22V10C (PLD #2 — rosco_22v10_par Rev 01)</text>
+  <text class="subtitle" x="333" y="549">Parallel Port Decoder ($F00051 / $53 / $55 / $57)</text>
+
+  <rect class="ic-body-par" x="375" y="562" width="310" height="172"/>
+  <text class="sec-title-purple" x="485" y="584">ATF22V10C</text>
+
+  <!-- U2 Left Pins -->
+  <text class="pin-num" x="383" y="606">1</text>  <text class="pin-txt" x="402" y="606">/CARD_CS</text>
+  <text class="pin-num" x="383" y="626">2</text>  <text class="pin-txt" x="402" y="626">A4</text>
+  <text class="pin-num" x="383" y="646">3</text>  <text class="pin-txt" x="402" y="646">A3</text>
+  <text class="pin-num" x="383" y="666">4</text>  <text class="pin-txt" x="402" y="666">A2</text>
+  <text class="pin-num" x="383" y="686">5</text>  <text class="pin-txt" x="402" y="686">A1</text>
+  <text class="pin-num" x="383" y="706">6</text>  <text class="pin-txt" x="402" y="706">R/W</text>
+  <text class="pin-num" x="383" y="726">7..13</text> <text class="pin-txt" x="422" y="726">GND (unused inputs)</text>
+
+  <!-- U2 Right Pins -->
+  <text class="pin-txt" x="625" y="606">VCC</text>       <text class="pin-num" x="665" y="606">24</text>
+  <text class="pin-txt" x="592" y="636">/IN_A_OE</text>  <text class="pin-num" x="665" y="636">14</text>
+  <text class="pin-txt" x="592" y="662">OUT_A_CP</text>  <text class="pin-num" x="665" y="662">15</text>
+  <text class="pin-txt" x="592" y="688">/IN_B_OE</text>  <text class="pin-num" x="665" y="688">16</text>
+  <text class="pin-txt" x="592" y="714">OUT_B_CP</text>  <text class="pin-num" x="665" y="714">17</text>
+
+  <!-- ===================================================================== -->
+  <!-- RIGHT COLUMN: Serial Peripherals (Top) & Parallel ICs (Bottom)        -->
+  <!-- ===================================================================== -->
+  <!-- Serial Peripherals Box -->
+  <rect class="panel" x="820" y="98" width="560" height="330"/>
+  <text class="sec-title-orange" x="838" y="124">Serial Buses, RTC, Sensor &amp; Interrupts</text>
+  <text class="subtitle" x="838" y="142">4.7k Pull-ups to +5V on SDA, SCL, OW_DQ &amp; /IRQ2</text>
+
+  <!-- Tiny RTC Module -->
+  <rect class="ic-body-per" x="845" y="160" width="245" height="125"/>
+  <text class="sec-title-orange" x="862" y="182">Tiny RTC I2C Module</text>
+  <text class="pin-txt" x="862" y="204">DS1307 RTC (0x68) + CR2032</text>
+  <text class="pin-txt" x="862" y="222">24C32 4KB EEPROM (0x50)</text>
+  <text class="pin-txt" x="862" y="246">SDA &lt;--&gt; U1 Pin 21 (+4.7k)</text>
+  <text class="pin-txt" x="862" y="264">SCL &lt;--- U1 Pin 22 (+4.7k)</text>
+  <text class="pin-txt" x="862" y="280">SQW (1Hz) ---&gt; Jumper ---&gt; /IRQ2</text>
+
+  <!-- DS18B20 Sensor -->
+  <rect class="ic-body-per" x="1115" y="160" width="245" height="125"/>
+  <text class="sec-title-orange" x="1132" y="182">DS18B20 1-Wire Temp</text>
+  <text class="pin-txt" x="1132" y="206">Pin 1: GND</text>
+  <text class="pin-txt" x="1132" y="228">Pin 2: DQ &lt;--&gt; U1 Pin 23</text>
+  <text class="pin-txt" x="1132" y="248">       (+4.7k pull-up to +5V)</text>
+  <text class="pin-txt" x="1132" y="270">Pin 3: +5V VCC</text>
+
+  <!-- Push-Button & IRQ2 Network -->
+  <rect class="ic-body-per" x="845" y="300" width="515" height="112"/>
+  <text class="sec-title-orange" x="862" y="322">Push-Button &amp; Dual-Source /IRQ2 Isolation</text>
+  <text class="pin-txt" x="862" y="344">Push-Button (to GND) ---+---&gt; U1 Pin 11 (SIGNAL_IN2, +4.7k to +5V) [Read @ $F0004D Bit 1]</text>
+  <text class="pin-txt" x="862" y="366">                        +---[ BAT85 Schottky (Cathode to Btn) ]---+---&gt; JP3-28 (/IRQ2)</text>
+  <text class="pin-txt" x="862" y="388">Tiny RTC SQW (1Hz) ---------[ 2-Pin Header Jumper ]---------------+   (+4.7k to +5V)</text>
+
+  <!-- Parallel Ports Box -->
+  <rect class="panel" x="820" y="446" width="560" height="302"/>
+  <text class="sec-title-purple" x="838" y="472">8-Bit Parallel I/O Ports (Port A Active + Port B Expansion)</text>
+  <text class="subtitle" x="838" y="490">100nF Ceramic Decoupling Caps across VCC (Pin 20) &amp; GND (Pin 10) on all 74HCT ICs</text>
+
+  <!-- U3: 74HCT541 #1 -->
+  <rect class="ic-body-par" x="845" y="508" width="248" height="222"/>
+  <text class="sec-title-purple" x="860" y="530">U3: 74HCT541 #1 (Port A In)</text>
+  <text class="net-lbl-p" x="860" y="548">Address: $00F00051 (Read)</text>
+  <text class="pin-txt" x="860" y="574">Pins 1, 19 (/OE1,/OE2): U2-14</text>
+  <text class="pin-txt" x="860" y="596">Pins 2..9  (A0..A7): Ext Inputs</text>
+  <text class="pin-txt" x="860" y="616">           (10k pull-ups/downs)</text>
+  <text class="pin-txt" x="860" y="638">Pins 18..11 (Y0..Y7): JP3 D0..D7</text>
+  <text class="pin-txt" x="860" y="660">Pin 20: +5V   |   Pin 10: GND</text>
+  <text class="pin-txt" fill="#8b949e" x="860" y="692">U5: 74HCT541 #2 ($00F00055)</text>
+  <text class="pin-txt" fill="#8b949e" x="860" y="710">    /OE1,/OE2 &lt;-- U2 Pin 16</text>
+
+  <!-- U4: 74HCT574 #1 -->
+  <rect class="ic-body-par" x="1112" y="508" width="248" height="222"/>
+  <text class="sec-title-purple" x="1127" y="530">U4: 74HCT574 #1 (Port A Out)</text>
+  <text class="net-lbl-p" x="1127" y="548">Address: $00F00053 (Write)</text>
+  <text class="pin-txt" x="1127" y="574">Pin 11 (CP Clock): U2 Pin 15</text>
+  <text class="pin-txt" x="1127" y="596">Pin 1  (/OE): Tie to GND</text>
+  <text class="pin-txt" x="1127" y="616">Pins 2..9  (D0..D7): JP3 D0..D7</text>
+  <text class="pin-txt" x="1127" y="638">Pins 19..12 (Q0..Q7): Latched Out</text>
+  <text class="pin-txt" x="1127" y="660">Pin 20: +5V   |   Pin 10: GND</text>
+  <text class="pin-txt" fill="#8b949e" x="1127" y="692">U6: 74HCT574 #2 ($00F00057)</text>
+  <text class="pin-txt" fill="#8b949e" x="1127" y="710">    CP Clock &lt;-- U2 Pin 17</text>
+
+  <!-- ===================================================================== -->
+  <!-- ROUTING WIRES & INTERCONNECTS                                         -->
+  <!-- ===================================================================== -->
+  <!-- JP3 to U1 Bus Trunk -->
+  <path class="wire-bus" d="M 236 240 L 285 240 L 285 300 L 375 300" marker-end="url(#arrow-b)"/>
+  <text class="net-lbl" x="242" y="232">Control + A1..A6</text>
+
+  <!-- Branch A1..A4 + R/W down to U2 -->
+  <circle class="dot" cx="285" cy="300" r="3.5"/>
+  <path class="wire-bus" d="M 285 300 L 285 660 L 375 660" marker-end="url(#arrow-b)"/>
+  <text class="net-lbl" x="242" y="650">A1..A4, R/W</text>
+
+  <!-- JP3 D0..D7 Trunk -->
+  <path class="wire-bus" d="M 236 538 L 265 538 L 265 785 L 970 785 L 970 730" marker-end="url(#arrow-b)"/>
+  <path class="wire-bus" d="M 970 785 L 1235 785 L 1235 730" marker-end="url(#arrow-b)"/>
+  <circle class="dot" cx="970" cy="785" r="3.5"/>
+  <text class="net-lbl" x="520" y="777">8-Bit Data Bus (D0..D7) to 74HCT541 &amp; 74HCT574</text>
+
+  <!-- D0..D2 branch to U1 -->
+  <circle class="dot" cx="265" cy="538" r="3.5"/>
+  <path class="wire-bus" d="M 265 538 L 345 538 L 345 448 L 375 448" marker-end="url(#arrow-b)"/>
+  <text class="net-lbl" x="292" y="440">D0..D2</text>
+
+  <!-- Daisy-Chain /CARD_CS from U1-20 to U2-1 -->
+  <path class="wire-ctrl" d="M 685 306 L 725 306 L 725 495 L 352 495 L 352 602 L 375 602" marker-end="url(#arrow-g)"/>
+  <text class="net-lbl-g" x="470" y="490">/CARD_CS Daisy-Chain (U1 Pin 20 -&gt; U2 Pin 1)</text>
+
+  <!-- /DSACK0 from U1-19 via 1N4148 back to JP3-57 -->
+  <path class="wire-ctrl" d="M 685 338 L 710 338 L 710 764 L 250 764 L 250 582 L 236 582" marker-end="url(#arrow-g)"/>
+  <text class="net-lbl-g" x="430" y="758">/DSACK0 (U1 Pin 19 -&gt; 1N4148 Cathode, Anode -&gt; JP3 Pin 57)</text>
+
+  <!-- U1 Serial Outputs to Tiny RTC & DS18B20 -->
+  <path class="wire-ser" d="M 685 222 L 1115 222" marker-end="url(#arrow-o)"/>
+  <text class="net-lbl-o" x="752" y="216">OW_DQ</text>
+  <path class="wire-ser" d="M 685 248 L 845 248" marker-end="url(#arrow-o)"/>
+  <text class="net-lbl-o" x="752" y="242">SCL</text>
+  <path class="wire-ser" d="M 685 274 L 845 274" marker-end="url(#arrow-o)"/>
+  <text class="net-lbl-o" x="752" y="268">SDA</text>
+
+  <!-- U2 Strobes to U3 & U4 -->
+  <path class="wire-par" d="M 685 632 L 845 632" marker-end="url(#arrow-p)"/>
+  <text class="net-lbl-p" x="748" y="625">/IN_A_OE</text>
+  <path class="wire-par" d="M 685 658 L 795 658 L 795 498 L 1235 498 L 1235 508" marker-end="url(#arrow-p)"/>
+  <text class="net-lbl-p" x="748" y="652">OUT_A_CP</text>
+
+  <!-- Bottom Address Map Footer -->
+  <rect class="panel" x="20" y="805" width="1360" height="98"/>
+  <text class="sec-title" x="38" y="830">I/O Address Map Summary (/IOSEL Active @ $00F00000 Base)</text>
+  <text class="pin-txt" x="38" y="854">• $00F00043 (R/W) — U1 Serial Port: Bit 0 = SDA, Bit 1 = SCL, Bit 2 = OW_DQ (Write via D2_IN)</text>
+  <text class="pin-txt" x="38" y="874">• $00F0004D (R)   — U1 Button Port: Bit 1 = SIGNAL_IN2 (Push-button state)     |  • $00F0004F (R) — U1 1-Wire Read: Bit 0 = SDA_LATCH, Bit 1 = OW_DQ</text>
+  <text class="pin-txt" x="38" y="894">• $00F00051 (R)   — U3 74HCT541 #1 (Port A In)   |  • $00F00053 (W) — U4 74HCT574 #1 (Port A Out)   |  • $00F00055/$57 — Port B Expansion (U5/U6)</text>
+</svg>

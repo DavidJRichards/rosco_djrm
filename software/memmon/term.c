@@ -33,6 +33,58 @@ char *skip_spaces(char *p) {
     return p;
 }
 
+#if 1
+bool parse_hex(char **str, uint32_t *out) {
+    char *p = skip_spaces(*str);
+    uint32_t base = 16;
+
+    if (*p == '0' && (*(p + 1) == 'x' || *(p + 1) == 'X')) {
+        p += 2;
+    } else if (*p == '$') {
+        p += 1;
+    } else if (*p == '0' && (*(p + 1) == 'd' || *(p + 1) == 'D')) {
+        base = 10;
+        p += 2;
+    } else if (*p == '#') {
+        base = 10;
+        p += 1;
+    }
+
+    uint32_t val = 0;
+    bool found = false;
+
+    while (*p) {
+        char c = *p;
+        uint32_t digit = 16;
+
+        if (c >= '0' && c <= '9') {
+            digit = (uint32_t)(c - '0');
+        } else if (base == 16 && c >= 'a' && c <= 'f') {
+            digit = (uint32_t)(c - 'a' + 10);
+        } else if (base == 16 && c >= 'A' && c <= 'F') {
+            digit = (uint32_t)(c - 'A' + 10);
+        } else if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            break;
+        } else {
+            return false;
+        }
+
+        if (digit >= base) {
+            return false;
+        }
+
+        val = (val * base) + digit;
+        found = true;
+        p++;
+    }
+
+    if (found) {
+        *out = val;
+        *str = p;
+    }
+    return found;
+}
+#else
 bool parse_hex(char **str, uint32_t *out) {
     char *p = skip_spaces(*str);
     uint32_t val = 0;
@@ -63,3 +115,4 @@ bool parse_hex(char **str, uint32_t *out) {
     }
     return found;
 }
+#endif

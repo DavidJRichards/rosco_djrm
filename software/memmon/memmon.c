@@ -19,7 +19,9 @@
 #include "irq.h"
 #include "rosco_delay.h"
 #include "rosco_i2c.h"
-
+#include "sdload.h"
+#include "disasm.h"
+#include "partest.h"
 
 
 #define LINE_BUF_SIZE 256
@@ -317,8 +319,38 @@ static void cmd_go(char *args) {
     e68Println("Returned to monitor.");
 }
 
+void cmd_disasm(char *args, uint32_t *last_addr) {
+    uint32_t addr  = *last_addr;
+    uint32_t count = 16;
+
+    if (parse_hex(&args, &addr)) {
+        parse_hex(&args, &count);
+    }
+    if (count == 0) count = 16;
+
+    if ((addr & 1UL) != 0) {
+        e68Println("Error: Disassembly address must be even.");
+        return;
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        uint16_t first_word = 0;
+        if (!safe_read16(addr, &first_word)) {
+            e68Print("0x");
+            print_hex32(addr);
+            e68Println(": [BUS ERROR]");
+            break;
+        }
+        /* Call your existing single-instruction decoder here, advancing addr */
+        addr = disasm_one_instruction(addr);
+    }
+
+    *last_addr = addr;
+}
+
 static void print_help(void) {
     e68Println("\r\n--- rosco_m68k Pro (68030) Monitor ---");
+    e68Println("  dis [addr] [lines]     - Disassemble 68000/68030 code");
     e68Println("  rb/rw/rl <addr>        - Safe Read");
     e68Println("  wb/ww/wl <addr> <val>  - Safe Write");
     e68Println("  db/dw/dl [addr] [len]  - Dump (XX = BERR)");
@@ -329,6 +361,7 @@ static void print_help(void) {
     e68Println("  watch <addr> [mask]    - Watch byte changes (binary + hex)");
     e68Println("  scan <start> <end> [s] - Scan bus for active addresses");
     e68Println("  pldtest                - Test ATF22V10C I/O board");
+    e68Println("  partest [ms]           - Test 74HCT574 out & 74HCT541 in ports");
     e68Println("  bits <addr> [val]      - Interactive 0-7 bit toggler");
     e68Println("  i2cscan / i2cr / i2cw  - I2C Scan / Read / Write");
     e68Println("  rtc [YY MM DD HH MM SS]- Read/Set DS1307 RTC (0x68)");
@@ -337,6 +370,7 @@ static void print_help(void) {
     e68Println("  irqtest [2|3|5|6]      - Test JP3 IRQ with DS1307 1Hz SQW");
     e68Println("  btnirq                 - Debounced button interrupt on IRQ3");
     e68Println("  go [addr]              - Execute code (default 0x00E10000)");
+    e68Println("  load <file> [addr]     - Load SD file to RAM (default 0x00028000)");
     e68Println("  c / f / cls / q / ?    - Cache/Flush/Cls/Quit/Help\r\n");
 }
 
@@ -426,6 +460,18 @@ void kmain(void) {
             cmd_go(p + 2);
             continue;
         }
+	if (strncmp(p, "load", 4) == 0 && (*(p + 4) == '\0' || *(p + 4) == ' ')) {
+	    cmd_load(p + 4);
+	    continue;
+	}
+	if (strncmp(p, "dis", 3) == 0 && (*(p + 3) == '\0' || *(p + 3) == ' ')) {
+	    cmd_disasm(p + 3, &current_addr);
+	    continue;
+	}
+	if (strncmp(p, "partest", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) {
+	    cmd_partest(p + 7);
+	    continue;
+	}
 	if (strncmp(p, "pldtest", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) { if (check_exp_board()) cmd_pldtest(); continue; }
 	if (strncmp(p, "i2cscan", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) { if (check_exp_board()) cmd_i2cscan(); continue; }
 	if (strncmp(p, "i2cr", 4) == 0 && (*(p + 4) == '\0' || *(p + 4) == ' '))    { if (check_exp_board()) cmd_i2cr(p + 4); continue; }

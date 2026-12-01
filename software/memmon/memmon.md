@@ -118,6 +118,10 @@ D1 = (SCL & READ_I2C) # (OW_DQ & READ_SINGLE);
 
 ## 3. Master Hardware Wiring Blueprint (JP3 Revision 2)
 
+### Schematic
+
+![schematic](../../images/hardware_schematic_v2.svg)
+
 ### JP3 Expansion Header to ATF22V10C Pin Mapping
 
 | JP3 Pin | JP3 Signal | ATF22V10C Pin | PLD Signal | Notes / External Components |
@@ -208,3 +212,7 @@ The diagnostic suite is built against the `rosco_m68k` SDK (`easy68k` + `machine
 | `owid` | Read 64-bit Dallas 1-Wire ROM ID & verify CRC-8 | `owid` |
 | `irqtest [2\|3\|5\|6]` | Test JP3 IRQ line with DS1307 1 Hz `SQW` pulse | `irqtest 3` |
 | `c` / `f` / `cls` / `q` / `?` | Toggle D-Cache / Flush Caches / Clear / Quit / Help | `c` |
+| `load <file> [addr]` | Load a binary/ROM file from SD card into RAM without executing (default `0x00028000`) |
+| `dis [addr] [lines]` | Disassemble 68000/68030 instructions safely across mapped memory |
+| `go [addr]` | Flush caches and call code at `addr` (default `0x00E10000`) |
+| `partest [ms]` | Walking-1 output sweep (`74HCT574` @ `$F00053`) & live input monitor (`74HCT541` @ `$F00051`) |

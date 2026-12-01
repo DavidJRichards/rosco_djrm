@@ -10,6 +10,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <easy68k/easy68k.h>
+#include "disasm.h"
 
 // Full implementation details and configuration masks can be placed here.
 // Core memory reader function:
@@ -2170,7 +2171,7 @@ static void Disass68kComposeStr(char *dbuf, const char *str, int position, int m
     dbuf[len + i] = 0;
 }
 
-void m68k_disasm(uint32_t addr, uint32_t *nextpc, int cnt)
+void m68k_disasm_(uint32_t addr, uint32_t *nextpc, int cnt)
 {
     while (cnt-- > 0) {
 //	int		addrWidth = 6;		// 6 on an ST, 8 on a TT
@@ -2234,27 +2235,74 @@ void m68k_disasm(uint32_t addr, uint32_t *nextpc, int cnt)
         *nextpc = addr;
 }
 
-void kmain(void)
+uint32_t disasm_one_instruction(uint32_t addr)
 {
-    uint32_t start_addr = 0x00E10000; // Latest rosco_m68k Flash ROM base
-    uint32_t next_addr = 0;
-    char input[40];
+    char lineBuffer[1024];
+    char addressBuffer[32];
+    char hexdumpBuffer[256];
+    char labelBuffer[256];
+    char opcodeBuffer[64];
+    char operandBuffer[256];
+    char commentBuffer[256];
 
-    e68Println("68030 Disassembler for rosco_m68k");
-    e68Println("---------------------------------");
+    int len = Disass68k((long)addr, labelBuffer, opcodeBuffer, operandBuffer, commentBuffer);
+    if (!len)
+        return addr;
 
-    while (1)
+    const char *sym = Disass68kSymbolName((long)addr, 2);
+    if (sym)
+        sprintf(labelBuffer, "%s:", sym);
+
+    sprintf(addressBuffer, "$%08lx:", (unsigned long)addr);
+
+    hexdumpBuffer[0] = 0;
+    int plen = (len > 16) ? 16 : len;
+    for (int j = 0; j < plen; j += 2)
     {
-	            m68k_disasm(start_addr, &next_addr, 20);
-        e68Print("\r\n[Enter] next 20, [hex addr] jump, [q] quit: ");
-        e68ReadlnStr(input);//, sizeof(input));
-
-        if (input[0] == 'q' || input[0] == 'Q')
-            break;
-        else if (input[0] != '\0')
-            start_addr = (uint32_t)strtol(input, NULL, 16) & ~1UL;
-        else
-            start_addr = next_addr;
-//        m68k_disasm(start_addr, &next_addr, 20);
+        if (j > 0)
+            strcat(hexdumpBuffer, " ");
+        sprintf(hexdumpBuffer + strlen(hexdumpBuffer), "%04x", Disass68kGetWord((long)(addr + j)));
     }
+
+    lineBuffer[0] = 0;
+    if (optionPosAddress >= 0)
+        Disass68kComposeStr(lineBuffer, addressBuffer, optionPosAddress, 0);
+    if (optionPosHexdump >= 0)
+        Disass68kComposeStr(lineBuffer, hexdumpBuffer, optionPosHexdump,
+                            optionPosLabel >= 0 ? optionPosLabel : optionPosOpcode);
+    if (optionPosLabel >= 0 && labelBuffer[0])
+        Disass68kComposeStr(lineBuffer, labelBuffer, optionPosLabel, 0);
+    if (optionPosOpcode >= 0)
+        Disass68kComposeStr(lineBuffer, opcodeBuffer, optionPosOpcode, 0);
+    if (optionPosOperand >= 0)
+    {
+        size_t l = strlen(lineBuffer);
+        if (l > 0 && lineBuffer[l - 1] != ' ')
+        {
+            lineBuffer[l++] = ' ';
+            lineBuffer[l] = 0;
+        }
+        Disass68kComposeStr(lineBuffer, operandBuffer, optionPosOperand, 0);
+    }
+    if (commentBuffer[0] && optionPosComment >= 0)
+    {
+        Disass68kComposeStr(lineBuffer, " ; ", optionPosComment, 0);
+        strcat(lineBuffer, commentBuffer);
+    }
+
+    e68Println(lineBuffer);
+    return addr + (uint32_t)len;
+}
+
+void m68k_disasm(uint32_t addr, uint32_t *nextpc, int cnt)
+{
+    while (cnt-- > 0)
+    {
+        uint32_t next = disasm_one_instruction(addr);
+        if (next == addr)
+            break;
+        addr = next;
+    }
+    if (nextpc)
+        *nextpc = addr;
 }
