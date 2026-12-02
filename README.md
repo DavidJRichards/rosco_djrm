@@ -58,3 +58,12 @@ program to explore 68030 memory management
 TSR program to integrate PS/2 to serial keyboard adapter into Rosco shell programs
 
 [kemojo_ikbd](software/kemojo_ikbd/readme.md)
+
+
+## xview picture viewer
+
+viewer for raw images converted using python script
+
+![woodcut](software/xview/woodcut.png)
+
+[readme](software/xview/readme.md)

@@ -4,6 +4,7 @@
 #include <machine.h>
 #include <sdfat.h>
 #include <fat_filelib.h>
+#include "xosera_m68k_api.h"
 
 extern uint8_t tsr_blob_start[];
 extern uint8_t tsr_blob_end[];
@@ -113,6 +114,70 @@ static void chain_load_shell(uint32_t tsr_base) {
     ((void (*)(void))(uintptr_t)tramp_dst)();
 }
 
+static void apply_xosera_text_mode(char mode) {
+    // Option '0': skip Xosera initialization completely (serial-only / no Xosera card)
+    if (mode == '0') {
+        mcPrintln("Skipping Xosera init (serial console mode).");
+        return;
+    }
+
+    xv_prep();
+
+    bool wide  = (mode == '2' || mode == '4');
+    bool dense = (mode == '3' || mode == '4');
+
+    uint8_t  cfg   = wide ? XINIT_CONFIG_848x480 : XINIT_CONFIG_640x480;
+    uint16_t width = wide ? 848 : 640;
+    uint16_t cols  = width / 8;
+
+    bool ok = xosera_init(cfg);
+    if (!ok || xosera_vid_width() != width) {
+        xosera_init(XINIT_CONFIG_640x480);
+        width = 640;
+        cols  = 80;
+    }
+
+    xreg_setw(PA_LINE_LEN, cols);
+    xreg_setw(VID_RIGHT, width);
+    mcPrint("\033c");
+
+    if (dense) {
+        xreg_setw(PA_TILE_CTRL, MAKE_TILE_CTRL(XR_TILE_ADDR + 0x0800, 0, 0, 8));
+        mcPrint("\033[2J\033[H");
+    }
+}
+
+static void select_xosera_mode_at_boot(void) {
+    mcPrintln("");
+    mcPrintln("Select Xosera Display Mode (auto-booting [2] in 2s):");
+    mcPrintln("  [0] Serial only (skip Xosera init)");
+    mcPrintln("  [1] 80x30  (640x480 4:3, 8x16 font)");
+    mcPrintln("  [2] 106x30 (848x480 Widescreen, 8x16 font) [DEFAULT]");
+    mcPrintln("  [3] 80x60  (640x480 4:3, 8x8 compact font)");
+    mcPrintln("  [4] 106x60 (848x480 Widescreen, 8x8 compact font)");
+    mcPrint("Choice [0-4]: ");
+
+    char choice = '2'; // Change to '0' if you want serial-only as default
+
+    for (int i = 0; i < 200; i++) {
+        if (mcCheckchar()) {
+            char c = mcReadchar();
+            if (c >= '0' && c <= '4') {
+                choice = c;
+                char echo[2] = { c, '\0' };
+                mcPrintln(echo);
+                break;
+            } else if (c == '\r' || c == '\n') {
+                mcPrintln("2");
+                break;
+            }
+        }
+        mcBusywait(10000); // 10 ms
+    }
+
+    apply_xosera_text_mode(choice);
+}
+
 void kmain(void) {
     mcPrintln("==========================================");
     mcPrintln(" rosco_m68k Kemojo IKBD Resident Driver   ");
@@ -159,6 +224,9 @@ void kmain(void) {
         print_hex32(tsr_base);
         mcPrintln("");
     }
+
+    // Show Xosera screen moode boot menu
+    select_xosera_mode_at_boot();
 
     /* Chain-load /SHELL.BIN directly without warm-booting */
     chain_load_shell(tsr_base);
