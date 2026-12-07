@@ -6,6 +6,7 @@
 #include "bus.h"
 #include "term.h"
 #include "debug.h"
+#include "disasm.h"
 
 #define MAX_BREAKPOINTS   8
 #define TRAP14_OPCODE     0x4E4EU
@@ -107,13 +108,106 @@ static void print_all_regs(void) {
 }
 
 /* Called from naked TRAP #14 assembly stub after saving D0-D7/A0-A7 */
-#if 1
+#define TRACE_VEC_ADDR    0x00000024UL  /* Vector 9: 68030 Hardware Trace Exception */
+
+static bool step_mode = false;
+
+static void debug_interactive_prompt(void) {
+    char line[80];
+    uint32_t cur_addr = g_regs.pc;
+
+    e68Println("Paused. Commands: c(ont) | s(tep) | reg | dis | db/dl | bp/bc | q(uit)");
+
+    while (true) {
+        e68Print("bp> ");
+        e68ReadlnStr(line);
+        char *p = skip_spaces(line);
+        if (*p == '\0') continue;
+
+        if (strcmp(p, "c") == 0 || strcmp(p, "cont") == 0) {
+            g_regs.sr &= (uint16_t)~0x8000U; /* Clear Trace bit T0 */
+            step_mode = false;
+            return;
+        }
+        if (strcmp(p, "s") == 0 || strcmp(p, "step") == 0) {
+            g_regs.sr |= 0x8000U;            /* Set 68030 hardware Trace bit T0 */
+            step_mode = true;
+            return;
+        }
+        if (strcmp(p, "q") == 0 || strcmp(p, "abort") == 0) {
+            g_regs.sr &= (uint16_t)~0x8000U;
+            step_mode = false;
+            e68Println("Aborting target routine...");
+            /* Force target PC to return cleanly to monitor */
+            extern void kmain(void);
+            g_regs.pc = (uint32_t)(uintptr_t)kmain;
+            return;
+        }
+        if (strncmp(p, "reg", 3) == 0 && (*(p + 3) == '\0' || *(p + 3) == ' ')) {
+            cmd_regs(p + 3);
+            continue;
+        }
+        if (strncmp(p, "dis", 3) == 0 && (*(p + 3) == '\0' || *(p + 3) == ' ')) {
+            if (*skip_spaces(p + 3) == '\0') cur_addr = g_regs.pc;
+            cmd_disasm(p + 3, &cur_addr);
+            continue;
+        }
+        if (strncmp(p, "bp", 2) == 0 && (*(p + 2) == '\0' || *(p + 2) == ' ')) {
+            cmd_bp(p + 2);
+            continue;
+        }
+        if (strncmp(p, "bc", 2) == 0 && (*(p + 2) == '\0' || *(p + 2) == ' ')) {
+            cmd_bpclear(p + 2);
+            continue;
+        }
+        if (strncmp(p, "sym", 3) == 0 && (*(p + 3) == '\0' || *(p + 3) == ' ')) {
+            cmd_syms(p + 3);
+            continue;
+        }
+        if (strncmp(p, "db", 2) == 0 && (*(p + 2) == '\0' || *(p + 2) == ' ')) {
+            uint32_t addr = cur_addr, len = 64;
+            char *a = p + 2;
+            if (parse_hex(&a, &addr)) parse_hex(&a, &len);
+            for (uint32_t off = 0; off < len; off += 16) {
+                e68Print("0x"); print_hex32(addr + off); e68Print(": ");
+                for (uint32_t b = 0; b < 16 && (off + b) < len; b++) {
+                    uint8_t val = 0;
+                    if (safe_read8(addr + off + b, &val)) print_hex8(val);
+                    else e68Print("??");
+                    print_char(' ');
+                }
+                e68Println("");
+            }
+            cur_addr = addr + len;
+            continue;
+        }
+        e68Println("Unknown bp> command. Use: c, s, reg, dis, db, bp, bc, sym, q");
+    }
+}
+
+static void disasm_current_pc(uint32_t pc) {
+    char arg_buf[16];
+    const char hex[] = "0123456789ABCDEF";
+    for (int i = 0; i < 8; i++) {
+        arg_buf[i] = hex[(pc >> ((7 - i) * 4)) & 0x0FU];
+    }
+    arg_buf[8]  = ' ';
+    arg_buf[9]  = '1';
+    arg_buf[10] = '\0';
+
+    uint32_t tmp_pc = pc;
+    cmd_disasm(arg_buf, &tmp_pc);
+}
+
 void on_trap14_hit(void) {
     /* 68030 Format $0 stack frame on SSP: [0]=SR (16), [2]=PC (32), [6]=Fmt/Vec (16) */
     uint8_t *sp = (uint8_t *)(uintptr_t)g_regs.a[7];
     g_regs.sr = (uint16_t)(((uint16_t)sp[0] << 8) | sp[1]);
-    uint32_t trap_pc = ((uint32_t)sp[2] << 24) | ((uint32_t)sp[3] << 16) |
-                       ((uint32_t)sp[4] << 8)  |  (uint32_t)sp[5];
+    uint32_t exc_pc = ((uint32_t)sp[2] << 24) | ((uint32_t)sp[3] << 16) |
+                      ((uint32_t)sp[4] << 8)  |  (uint32_t)sp[5];
+    uint16_t fmt_vec = (uint16_t)(((uint16_t)sp[6] << 8) | sp[7]);
+    uint16_t vec_offset = fmt_vec & 0x0FFFU;
+
     g_regs.a[7] += 8UL; /* Unwind 8-byte 68030 Format $0 exception frame */
     g_regs.valid = 1;
 
@@ -124,8 +218,20 @@ void on_trap14_hit(void) {
         : "=d"(g_regs.cacr), "=d"(g_regs.vbr), "=a"(g_regs.usp)
     );
 
-    /* Check if this TRAP #14 came from a software breakpoint in bp_table */
-    uint32_t bp_addr = trap_pc - 2UL;
+    if (vec_offset == TRACE_VEC_ADDR) {
+        /* 68030 Hardware Trace single-step exception */
+        g_regs.pc = exc_pc;
+        e68Print("\r\n*** STEP at 0x");
+        print_hex32(g_regs.pc);
+        e68Println(" ***");
+        print_all_regs();
+	disasm_current_pc(g_regs.pc);
+        debug_interactive_prompt();
+        return;
+    }
+
+    /* Check if TRAP #14 came from a software breakpoint in bp_table */
+    uint32_t bp_addr = exc_pc - 2UL;
     bool was_bp = false;
     for (int i = 0; i < MAX_BREAKPOINTS; i++) {
         if (bp_table[i].active && bp_table[i].addr == bp_addr) {
@@ -136,82 +242,19 @@ void on_trap14_hit(void) {
         }
     }
 
-    /* If patched breakpoint: rewind PC to re-execute restored opcode.
-     * If inline hardcoded TRAP #14: keep PC at next instruction (trap_pc). */
-    g_regs.pc = was_bp ? bp_addr : trap_pc;
+    g_regs.pc = was_bp ? bp_addr : exc_pc;
     flush_caches();
 
     e68Print(was_bp ? "\r\n*** BREAKPOINT HIT at 0x" : "\r\n*** TRAP #14 HIT at 0x");
     print_hex32(g_regs.pc);
     e68Println(" ***");
     print_all_regs();
+    disasm_current_pc(g_regs.pc);
+    debug_interactive_prompt();
 }
 
-#else
-void on_trap14_hit(void) {
-    /* 68030 Format $0 stack frame on SSP: [0]=SR (16), [2]=PC (32), [6]=Fmt/Vec (16) */
-    uint8_t *sp = (uint8_t *)(uintptr_t)g_regs.a[7];
-    g_regs.sr = (uint16_t)(((uint16_t)sp[0] << 8) | sp[1]);
-    uint32_t trap_pc = ((uint32_t)sp[2] << 24) | ((uint32_t)sp[3] << 16) |
-                       ((uint32_t)sp[4] << 8)  |  (uint32_t)sp[5];
-    g_regs.pc = trap_pc - 2UL; /* Back up 2 bytes to the TRAP #14 instruction */
-    g_regs.a[7] += 8UL;        /* Unwind 8-byte 68030 Format $0 exception frame */
-    g_regs.valid = 1;
-
-    __asm__ volatile (
-        "movec %%cacr, %0\n\t"
-        "movec %%vbr,  %1\n\t"
-        "movec %%usp,  %2\n\t"
-        : "=d"(g_regs.cacr), "=d"(g_regs.vbr), "=a"(g_regs.usp)
-    );
-
-    /* Automatically restore original instruction at breakpoint address */
-    for (int i = 0; i < MAX_BREAKPOINTS; i++) {
-        if (bp_table[i].active && bp_table[i].addr == g_regs.pc) {
-            (void)safe_write16(bp_table[i].addr, bp_table[i].orig_opcode);
-            bp_table[i].active = false;
-            break;
-        }
-    }
-    flush_caches();
-
-    e68Print("\r\n*** BREAKPOINT HIT at 0x");
-    print_hex32(g_regs.pc);
-    e68Println(" ***");
-    print_all_regs();
-}
-#endif
-
-#if 0
 extern void trap14_isr(void);
 
-__asm__ (
-    ".text\n\t"
-    ".align 2\n\t"
-    "trap14_isr:\n\t"
-    "movem.l %d0-%d7/%a0-%a7, g_regs\n\t"
-    "jsr     on_trap14_hit\n\t"
-    "movem.l g_regs, %d0-%d7/%a0-%a6\n\t"
-    "movea.l g_regs+60, %sp\n\t"
-    "move.w  g_regs+76, %sr\n\t"
-    "move.l  g_regs+68, -(%sp)\n\t"
-    "rts\n\t"
-);
-//#else
-__attribute__((naked)) static void trap14_isr(void) {
-    __asm__ volatile (
-        "movem.l %%d0-%%d7/%%a0-%%a7, g_regs\n\t"
-        "jsr     on_trap14_hit\n\t"
-        "movem.l g_regs, %%d0-%%d7/%%a0-%%a6\n\t"
-        "movea.l g_regs+60, %%sp\n\t"
-        "move.w  g_regs+76, %%sr\n\t"
-        "move.l  g_regs+68, -(%%sp)\n\t"
-        "rts\n\t"
-        : : : "memory"
-    );
-}
-#else
-extern void trap14_isr(void);
 __asm__ (
     ".text\n\t"
     ".align 2\n\t"
@@ -226,18 +269,21 @@ __asm__ (
     "rte\n\t"
 );
 
-#endif
-
 void debug_init(void) {
     memset(bp_table, 0, sizeof(bp_table));
     memset(&g_regs, 0, sizeof(g_regs));
 
     uint32_t vbr = 0;
     __asm__ volatile ("movec %%vbr, %0" : "=d"(vbr));
-    volatile uint32_t *vec = (volatile uint32_t *)(uintptr_t)(vbr + TRAP14_VEC_ADDR);
-    saved_trap14_vec = *vec;
-    *vec = (uint32_t)(uintptr_t)trap14_isr;
+
+    /* Hook both Vector 46 (TRAP #14) and Vector 9 (68030 Hardware Trace Single-Step) */
+    volatile uint32_t *vec_trap14 = (volatile uint32_t *)(uintptr_t)(vbr + TRAP14_VEC_ADDR);
+    volatile uint32_t *vec_trace  = (volatile uint32_t *)(uintptr_t)(vbr + TRACE_VEC_ADDR);
+    saved_trap14_vec = *vec_trap14;
+    *vec_trap14 = (uint32_t)(uintptr_t)trap14_isr;
+    *vec_trace  = (uint32_t)(uintptr_t)trap14_isr;
 }
+
 // cut
 typedef struct {
     const char *name;
