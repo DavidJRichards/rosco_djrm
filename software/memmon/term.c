@@ -1,5 +1,7 @@
+#include <stddef.h>
 #include "term.h"
 #include "easy68k/easy68k.h"
+#include "debug.h"
 
 void print_char(char c) {
     char s[2] = { c, '\0' };
@@ -37,7 +39,20 @@ char *skip_spaces(char *p) {
 bool parse_hex(char **str, uint32_t *out) {
     char *p = skip_spaces(*str);
     uint32_t base = 16;
-
+	
+	/* Inside parse_hex(), right after char *p = skip_spaces(*str); */
+	char sym_buf[24];
+	size_t s = 0;
+	char *scan = p;
+	while (*scan && *scan != ' ' && *scan != '\t' && *scan != '\r' && *scan != '\n' && s < sizeof(sym_buf) - 1) {
+		sym_buf[s++] = *scan++;
+	}
+	sym_buf[s] = '\0';
+	if (s > 0 && lookup_rosco_symbol(sym_buf, out)) {
+		*str = scan;
+		return true;
+	}
+	
     if (*p == '0' && (*(p + 1) == 'x' || *(p + 1) == 'X')) {
         p += 2;
     } else if (*p == '$') {

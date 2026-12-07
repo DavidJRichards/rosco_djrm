@@ -6,6 +6,8 @@
 #include "easy68k/easy68k.h"
 #include "bus.h"
 #include "term.h"
+#include "debug.h"
+#include "asm.h"
 
 #include "rosco_delay.h"
 #include "rosco_i2c.h"
@@ -351,6 +353,7 @@ void cmd_disasm(char *args, uint32_t *last_addr) {
 static void print_help(void) {
     e68Println("\r\n--- rosco_m68k Pro (68030) Monitor ---");
     e68Println("  dis [addr] [lines]     - Disassemble 68000/68030 code");
+    e68Println("  asm [addr]             - Interactive 68000/68030 single-line assembler");
     e68Println("  rb/rw/rl <addr>        - Safe Read");
     e68Println("  wb/ww/wl <addr> <val>  - Safe Write");
     e68Println("  db/dw/dl [addr] [len]  - Dump (XX = BERR)");
@@ -371,6 +374,12 @@ static void print_help(void) {
     e68Println("  btnirq                 - Debounced button interrupt on IRQ3");
     e68Println("  go [addr]              - Execute code (default 0x00E10000)");
     e68Println("  load <file> [addr]     - Load SD file to RAM (default 0x00028000)");
+    e68Println("  reg [reg] [val]        - View or set 68030 registers (d0-d7, a0-a7, pc, sr, etc.)");
+    e68Println("  bp [addr]              - Set or list TRAP #14 software breakpoints");
+    e68Println("  bc [addr]              - Clear one or all breakpoints");
+    e68Println("  sym [filter]           - List rosco_m68k hardware & firmware symbols");
+    e68Println("  asm [addr]             - Interactive 68000/68030 single-line assembler");
+
     e68Println("  c / f / cls / q / ?    - Cache/Flush/Cls/Quit/Help\r\n");
 }
 
@@ -420,6 +429,8 @@ void kmain(void) {
     uint32_t current_addr = 0x00F00000;
     rdelay_calibrate();
 //    ri2c_init();
+	debug_init();
+	
     e68SetDisplayOpt(E68K_DISPLAY_PROMPT_OFF);
     e68SetEcho(true);
     print_help();
@@ -468,6 +479,10 @@ void kmain(void) {
 	    cmd_disasm(p + 3, &current_addr);
 	    continue;
 	}
+	if (strncmp(p, "asm", 3) == 0 && (*(p + 3) == '\0' || *(p + 3) == ' ')) {
+	    cmd_asm(p + 3, &current_addr);
+	    continue;
+	}
 	if (strncmp(p, "partest", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) {
 	    cmd_partest(p + 7);
 	    continue;
@@ -482,6 +497,11 @@ void kmain(void) {
 	if (strncmp(p, "owid", 4) == 0 && (*(p + 4) == '\0' || *(p + 4) == ' '))    { if (check_exp_board()) cmd_owid(); continue; }
 	if (strncmp(p, "irqtest", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) { if (check_exp_board()) cmd_irqtest(p + 7); continue; }
 	if (strncmp(p, "btnirq", 6) == 0 && (*(p + 6) == '\0' || *(p + 6) == ' '))  { if (check_exp_board()) cmd_btnirq(); continue; }
+
+	if (strncmp(p, "reg", 3) == 0 && (*(p + 3) == '\0' || *(p + 3) == ' ')) { cmd_regs(p + 3); continue; }
+	if (strncmp(p, "bp", 2) == 0 && (*(p + 2) == '\0' || *(p + 2) == ' '))  { cmd_bp(p + 2); continue; }
+	if (strncmp(p, "bc", 2) == 0 && (*(p + 2) == '\0' || *(p + 2) == ' '))  { cmd_bpclear(p + 2); continue; }
+	if (strncmp(p, "sym", 3) == 0 && (*(p + 3) == '\0' || *(p + 3) == ' ')) { cmd_syms(p + 3); continue; }
 
         char cmd = (char)tolower((unsigned char)*p++);
         char w = (char)tolower((unsigned char)*p);
