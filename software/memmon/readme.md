@@ -1,9 +1,128 @@
-# rosco_m68k Pro (68030) ATF22V10C Bus Bridge, Parallel I/O & I2C Expansion System
-## Comprehensive Technical Reference (Revision 20)
+# rosco_m68k Classic v2 (68030) Monitor & Expansion Suite
 
-This document compiles the hardware-verified programmable logic equations, **JP3 (Revision 2)** expansion wiring blueprints, memory-mapped register layout, and modular C firmware diagnostic suite (`memmon`) for an asynchronous, 68030-compatible 8-bit parallel I/O and open-drain I2C master subsystem on the **rosco_m68k Pro**.
+An interactive 68000/68030 machine-code monitor, single-line assembler, source-level symbol disassembler, software/hardware debugger, and multi-bus data logger for the **rosco_m68k Classic v2 (68030)** with dual-PLD I/O and parallel expansion hardware.
+
+## Features
+
+* **Interactive 68000/68030 Monitor (`memmon`):**
+  * Safe bus-error-protected memory reads/writes (`rb`/`rw`/`rl`, `wb`/`ww`/`wl`) and hex/ASCII dumps (`db`/`dw`/`dl`) where unmapped bus faults display as `XX` instead of crashing.
+  * Oscilloscope read/write loop generators (`lb`/`lw`/`ll`, `sb`/`sw`/`sl`), memory tester (`test`), bus scanner (`scan`), and interactive bit toggler (`bits`).
+  * 68030 Instruction & Data cache control (`c` / `f`).
+* **Interactive Single-Line Assembler (`asm`):**
+  * Assembles 68000/68030 instructions directly into RAM at any address (`asm [addr]`) with live disassembly verification, automatic symbol resolution (`PAR_OUT_A`, `PLD1_SER_IO`, etc.), and branch displacement calculation.
+* **Symbol-Aware Disassembler (`dis` & `sym`):**
+  * Annotates hardware registers, dual-PLD ports, and firmware entry points inline during disassembly.
+* **68030 Debugger (`bp`, `bc`, `reg`, `s`, `c`):**
+  * Software breakpoints via **`TRAP #12`** (avoiding firmware `TRAP #13` SD/SPI, `TRAP #14` EFP, and `TRAP #15` console vectors).
+  * True 68030 hardware Trace-bit (`SR.T1`) single-stepping (`s`) and full register inspection/modification (`reg`).
+* **FAT32 SD Card Binary Loader & Saver (`load`, `save`):**
+  * Load flat binaries into RAM (`load <file> [addr]`) or dump any memory region back to the SD card (`save <file> <start> <end|+len>`).
+* **VT100 Line Editor & Command History (`mon_readline`):**
+  * Bounded serial input with `Left`/`Right` cursor editing, `Home`/`End` (`Ctrl+A`/`Ctrl+E`), `Ctrl+U` clear line, and an 8-command `Up`/`Down` history buffer.
+* **Multi-Bus Data Logger (`logger` & `exptest`):**
+  * Auto-calibrates CPU delay loops (`rdelay_calibrate()`) for both **8 MHz** and **16 MHz** oscillators.
+  * Logs timestamped **DS18B20** temperatures, **DS1307** RTC timestamps, and **74HCT541** switch states to a **24C32** I2C EEPROM (408 records) with CSV export, push-button capture, switch-change triggers, and 1 Hz `IRQ2` periodic sampling.
+
+# memmon Debugger, Assembler & Logger Reference
+
+## Terminal Line Editing (`mon_readline`)
+
+Available at the `030>`, `asm`, and `bp>` prompts:
+
+| Key / Shortcut | Action |
+| :--- | :--- |
+| `Left` / `Right` | Move cursor within the current line |
+| `Up` / `Down` | Cycle through the last 8 commands |
+| `Home` / `Ctrl+A` | Jump to start of line |
+| `End` / `Ctrl+E` | Jump to end of line |
+| `Backspace` / `Delete` | Delete character before or at cursor |
+| `Ctrl+U` | Clear entire input line |
 
 ---
+
+## Interactive Assembler (`asm`)
+
+Enter interactive assembly mode at any RAM address (default `0x00200000`):
+
+```text
+030> asm 0x200000
+00200000: move.b #0x55, PAR_OUT_A
+  00200000: 13FC 0055 00F0 0053    move.b    #$55,PAR_OUT_A
+00200008: rts
+  00200008: 4E75                   rts
+0020000A: .
+```
+
+* Accepts hardware symbol names directly (`PAR_OUT_A`, `PAR_IN_A`, `PLD1_SER_IO`, etc.).
+* Automatically flushes the 68030 Instruction & Data caches on exit.
+* Enter `.` or an empty line to return to `030>`.
+
+---
+
+## Breakpoints & Single-Stepping (`TRAP #12`)
+
+`memmon` uses **`TRAP #12` (Vector 44, `0x000000B0`, opcode `0x4E4C`)** for software breakpoints so firmware `TRAP #13` (SD/SPI), `TRAP #14` (system EFP), and `TRAP #15` (`libeasy68k` I/O) remain undisturbed.
+
+| Command | Description |
+| :--- | :--- |
+| `bp <addr>` | Patch a `TRAP #12` breakpoint at `<addr>` (up to 8 active breakpoints) |
+| `bp` | List all active breakpoints and their original opcodes |
+| `bc <addr>` | Restore original opcode and remove breakpoint at `<addr>` |
+| `bc` | Clear all active breakpoints |
+| `go [addr]` | Execute code at `[addr]` (default `0x00E10000`) |
+
+### Breakpoint Prompt (`bp>`)
+
+When execution hits a breakpoint or completes a single-step:
+
+| Command | Action |
+| :--- | :--- |
+| `s` | Single-step one instruction using 68030 hardware Trace (`SR.T1`) |
+| `c` | Continue normal execution |
+| `reg [r] [val]` | View all 68030 registers (`D0–D7`, `A0–A7`, `PC`, `USP`, `SR`, `CACR`, `VBR`) or modify one |
+| `dis [addr] [n]` | Disassemble `n` instructions |
+| `db` / `dl` | Inspect memory bytes or longwords |
+| `q` | Abort target execution and return to `030>` |
+
+---
+
+## SD Card Storage (`load` & `save`)
+
+| Command | Description |
+| :--- | :--- |
+| `load <file> [addr]` | Load binary file from FAT32 SD card to RAM (default `0x00028000`) |
+| `save <file> <start> <end\|+len>` | Save memory range (`start..end` inclusive or `+byte_len`) to SD card |
+
+**Example round-trip workflow:**
+```text
+030> save myprog.bin 0x200000 +0x20
+030> load myprog.bin 0x200100
+030> dis 0x200100 6
+```
+
+---
+
+## Multi-Bus Data Logger (`logger`)
+
+Launches the interactive data logger using the **DS18B20** (1-Wire), **DS1307** (I2C RTC + 1 Hz `IRQ2`), **24C32** (I2C EEPROM, 408 slots), and **74HCT541/574** Parallel Ports:
+
+```text
+030> logger
+```
+
+| Key | Function |
+| :--- | :--- |
+| `m` / `Space` | Capture manual sample immediately |
+| `+` / `-` | Increase or decrease periodic timer interval by 5 seconds |
+| `p` | Cycle preset intervals (`2s`, `5s`, `10s`, `30s`, `60s`, `300s`) |
+| `l` | Toggle Port A LEDs between **Switch Mirror** and **Record Count** |
+| `s` | Toggle automatic logging on DIP/toggle switch change |
+| `d` | Dump stored 24C32 EEPROM records to console |
+| `e` | Export stored records in CSV format |
+| `c` | Clear EEPROM record counter (`0 / 408`) |
+| `q` | Disable `IRQ2` and return to `030>` |
+
+
 
 ## 1. System Architecture & Address Map
 
@@ -14,16 +133,17 @@ To eliminate bus contention and support custom peripherals above `0x00F0003F`:
 1. **Address Line `A6` Gating:** `A6 = 1` gates the expansion card strictly into **`0x00F00040` and above**, leaving `0x00F00001`–`0x00F0003F` completely untouched for the onboard DUART.
 2. **Open-Drain `/DTACK` (`/DSACK0`) Handshake:** Because the motherboard asserts `/BERR` on unacknowledged accesses above `0x00F0003F`, the ATF22V10C asserts `/DTACK` (JP3 Pin 57) low via a **`1N4148` signal diode** (cathode to PLD Pin 19, anode to JP3 Pin 57) only when one of the five decoded card registers is selected.
 
-### Verified Odd-Byte Register Map (`D0–D7` Lower Data Lane)
+## Expansion Hardware Memory Map
 
-| Address | Register Name | Access | Hardware Function |
-| :--- | :--- | :--- | :--- |
-| **`0x00F00043`** | `I2C_PORT` | Read / Write | Bit 0: `SDA` (Open-Drain), Bit 1: `SCL` (Open-Drain) |
-| **`0x00F00049`** | `EXT_BUFFER` | Read-Only | External `74HCT541` 8-Bit Input Buffer (`/BUFFER_OE`) |
-| **`0x00F0004B`** | `EXT_LATCH` | Write-Only | External `74HCT574` 8-Bit Output Latch (`LATCH_STRB`) |
-| **`0x00F0004D`** | `LOCAL_LEDS` | Write-Only | On-Chip Status LED Latch |
-| **`0x00F0004F`** | `LOOP_INPUT` | Read-Only | Bit 0: `SDA_LATCH` Loopback, Bit 1: `SIGNAL_IN2` |
-
+| Address | Symbol | Device / Function |
+| :--- | :--- | :--- |
+| `0x00F00043` | `PLD1_SER_IO` | Bit-banged I2C (`SDA`/`SCL`) & 1-Wire (`OW_DQ` Pin 23) output |
+| `0x00F0004D` | `PLD1_BTN_RD` | Debounced expansion push-button read (Pin 11) |
+| `0x00F0004F` | `PLD1_OW_RD` | 1-Wire (`OW_DQ`) & I2C input readback |
+| `0x00F00051` | `PAR_IN_A` | 74HCT541 8-bit DIP/toggle switch input port A |
+| `0x00F00053` | `PAR_OUT_A` | 74HCT574 8-bit LED latch output port A |
+| `0x00F00055` | `PAR_IN_B` | 74HCT541 8-bit input port B |
+| `0x00F00057` | `PAR_OUT_B` | 74HCT574 8-bit output port B |
 *(Note: Address lines `A7`–`A18` are undecoded within `/IOSEL`, so this 16-byte register block repeats at `+0x80` intervals such as `0x00F000C3`–`0x00F000CF`.)*
 
 ---
