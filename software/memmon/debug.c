@@ -9,8 +9,8 @@
 #include "disasm.h"
 
 #define MAX_BREAKPOINTS   8
-#define TRAP14_OPCODE     0x4E4EU
-#define TRAP14_VEC_ADDR   0x000000B8UL  /* Vector 46 = 32 + 14 */
+#define BP_TRAP_OPCODE     0x4E4CU        /* TRAP #12 (leaves firmware TRAP #13/#14/#15 untouched!) */
+#define BP_TRAP_VEC_ADDR   0x000000B0UL   /* Vector 44 = 32 + 12 */
 
 typedef struct {
     uint32_t addr;
@@ -19,7 +19,7 @@ typedef struct {
 } breakpoint_t;
 
 static breakpoint_t bp_table[MAX_BREAKPOINTS];
-static uint32_t saved_trap14_vec = 0;
+static uint32_t saved_trap12_vec = 0;
 m68k_regs_t g_regs;
 
 static void print_str(const char *s) {
@@ -107,7 +107,7 @@ static void print_all_regs(void) {
     e68Println("");
 }
 
-/* Called from naked TRAP #14 assembly stub after saving D0-D7/A0-A7 */
+/* Called from naked TRAP #12 assembly stub after saving D0-D7/A0-A7 */
 #define TRACE_VEC_ADDR    0x00000024UL  /* Vector 9: 68030 Hardware Trace Exception */
 
 static bool step_mode = false;
@@ -120,7 +120,8 @@ static void debug_interactive_prompt(void) {
 
     while (true) {
         e68Print("bp> ");
-        e68ReadlnStr(line);
+//        e68ReadlnStr(line);
+	mon_readline(line, sizeof(line));
         char *p = skip_spaces(line);
         if (*p == '\0') continue;
 
@@ -199,7 +200,7 @@ static void disasm_current_pc(uint32_t pc) {
     cmd_disasm(arg_buf, &tmp_pc);
 }
 
-void on_trap14_hit(void) {
+void on_trap12_hit(void) {
     /* 68030 Format $0 stack frame on SSP: [0]=SR (16), [2]=PC (32), [6]=Fmt/Vec (16) */
     uint8_t *sp = (uint8_t *)(uintptr_t)g_regs.a[7];
     g_regs.sr = (uint16_t)(((uint16_t)sp[0] << 8) | sp[1]);
@@ -230,7 +231,7 @@ void on_trap14_hit(void) {
         return;
     }
 
-    /* Check if TRAP #14 came from a software breakpoint in bp_table */
+    /* Check if TRAP #12 came from a software breakpoint in bp_table */
     uint32_t bp_addr = exc_pc - 2UL;
     bool was_bp = false;
     for (int i = 0; i < MAX_BREAKPOINTS; i++) {
@@ -245,7 +246,7 @@ void on_trap14_hit(void) {
     g_regs.pc = was_bp ? bp_addr : exc_pc;
     flush_caches();
 
-    e68Print(was_bp ? "\r\n*** BREAKPOINT HIT at 0x" : "\r\n*** TRAP #14 HIT at 0x");
+    e68Print(was_bp ? "\r\n*** BREAKPOINT HIT at 0x" : "\r\n*** TRAP #12 HIT at 0x");
     print_hex32(g_regs.pc);
     e68Println(" ***");
     print_all_regs();
@@ -253,14 +254,14 @@ void on_trap14_hit(void) {
     debug_interactive_prompt();
 }
 
-extern void trap14_isr(void);
+extern void trap12_isr(void);
 
 __asm__ (
     ".text\n\t"
     ".align 2\n\t"
-    "trap14_isr:\n\t"
+    "trap12_isr:\n\t"
     "movem.l %d0-%d7/%a0-%a7, g_regs\n\t"
-    "jsr     on_trap14_hit\n\t"
+    "jsr     on_trap12_hit\n\t"
     "movea.l g_regs+60, %sp\n\t"
     "clr.w   -(%sp)\n\t"
     "move.l  g_regs+68, -(%sp)\n\t"
@@ -276,12 +277,12 @@ void debug_init(void) {
     uint32_t vbr = 0;
     __asm__ volatile ("movec %%vbr, %0" : "=d"(vbr));
 
-    /* Hook both Vector 46 (TRAP #14) and Vector 9 (68030 Hardware Trace Single-Step) */
-    volatile uint32_t *vec_trap14 = (volatile uint32_t *)(uintptr_t)(vbr + TRAP14_VEC_ADDR);
+    /* Hook both Vector 44 (TRAP #12) and Vector 9 (68030 Hardware Trace Single-Step) */
+    volatile uint32_t *vec_trap12 = (volatile uint32_t *)(uintptr_t)(vbr + BP_TRAP_VEC_ADDR);
     volatile uint32_t *vec_trace  = (volatile uint32_t *)(uintptr_t)(vbr + TRACE_VEC_ADDR);
-    saved_trap14_vec = *vec_trap14;
-    *vec_trap14 = (uint32_t)(uintptr_t)trap14_isr;
-    *vec_trace  = (uint32_t)(uintptr_t)trap14_isr;
+    saved_trap12_vec = *vec_trap12;
+    *vec_trap12 = (uint32_t)(uintptr_t)trap12_isr;
+    *vec_trace  = (uint32_t)(uintptr_t)trap12_isr;
 }
 
 // cut
@@ -332,6 +333,15 @@ bool lookup_rosco_symbol(const char *name, uint32_t *val_out) {
         }
     }
     return false;
+}
+
+const char *lookup_rosco_addr(uint32_t addr) {
+    for (size_t i = 0; i < NUM_ROSCO_SYMS; i++) {
+        if (rosco_syms[i].addr == addr) {
+            return rosco_syms[i].name;
+        }
+    }
+    return NULL;
 }
 
 void cmd_syms(char *args) {
@@ -411,7 +421,7 @@ void cmd_regs(char *args) {
 void cmd_bp(char *args) {
     char *p = skip_spaces(args);
     if (*p == '\0') {
-        e68Println("Active Breakpoints (TRAP #14):");
+        e68Println("Active Breakpoints (TRAP #12):");
         bool any = false;
         for (int i = 0; i < MAX_BREAKPOINTS; i++) {
             if (bp_table[i].active) {
@@ -437,14 +447,14 @@ void cmd_bp(char *args) {
         e68Println("[BUS ERROR] Cannot read target address.");
         return;
     }
-    if (!safe_write16(addr, TRAP14_OPCODE)) {
+    if (!safe_write16(addr, BP_TRAP_OPCODE)) {
         e68Println("[BUS ERROR] Cannot write breakpoint (ROM/read-only?).");
         return;
     }
     uint16_t verify = 0;
     (void)safe_read16(addr, &verify);
-    if (verify != TRAP14_OPCODE) {
-        e68Println("Error: Target address is ROM / read-only (cannot patch TRAP #14).");
+    if (verify != BP_TRAP_OPCODE) {
+        e68Println("Error: Target address is ROM / read-only (cannot patch TRAP #12).");
         return;
     }
 

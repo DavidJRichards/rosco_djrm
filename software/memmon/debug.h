@@ -15,6 +15,7 @@ typedef struct {
     uint16_t valid;
 } m68k_regs_t;
 
+const char *lookup_rosco_addr(uint32_t addr);
 void debug_init(void);
 void cmd_regs(char *args);
 void cmd_bp(char *args);

@@ -74,3 +74,5 @@ Software/back*
 *.wcp
 *.log
 *.abs
+
+software copy/*

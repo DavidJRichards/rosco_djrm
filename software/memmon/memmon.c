@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <string.h>
 #include <machine.h>
+#include <stdio.h>
 #include "easy68k/easy68k.h"
 #include "bus.h"
 #include "term.h"
@@ -14,6 +15,7 @@
 #include "rosco_rtc_ee.h"
 #include "rosco_ds18b20.h"
 #include "rosco_io_irq.h"
+#include "rosco_parallel.h"
 
 #include "bus.h"
 #include "term.h"
@@ -24,6 +26,7 @@
 #include "sdload.h"
 #include "disasm.h"
 #include "partest.h"
+#include "logger.h"
 
 
 #define LINE_BUF_SIZE 256
@@ -372,14 +375,14 @@ static void print_help(void) {
     e68Println("  temp / owid            - Read DS18B20 temp / 64-bit ROM ID");
     e68Println("  irqtest [2|3|5|6]      - Test JP3 IRQ with DS1307 1Hz SQW");
     e68Println("  btnirq                 - Debounced button interrupt on IRQ3");
+    e68Println("  logger                 - Run multi-bus data logger (RTC/EEPROM/1-Wire/Parallel)");
     e68Println("  go [addr]              - Execute code (default 0x00E10000)");
     e68Println("  load <file> [addr]     - Load SD file to RAM (default 0x00028000)");
+    e68Println("  save <file> <start> <end|+len> - Save memory region to SD card");
     e68Println("  reg [reg] [val]        - View or set 68030 registers (d0-d7, a0-a7, pc, sr, etc.)");
-    e68Println("  bp [addr]              - Set or list TRAP #14 software breakpoints");
+    e68Println("  bp [addr]              - Set or list TRAP #12 software breakpoints");
     e68Println("  bc [addr]              - Clear one or all breakpoints");
     e68Println("  sym [filter]           - List rosco_m68k hardware & firmware symbols");
-    e68Println("  asm [addr]             - Interactive 68000/68030 single-line assembler");
-
     e68Println("  c / f / cls / q / ?    - Cache/Flush/Cls/Quit/Help\r\n");
 }
 
@@ -430,14 +433,67 @@ void kmain(void) {
     rdelay_calibrate();
 //    ri2c_init();
 	debug_init();
+
+
+        uint32_t zero_cacr = 0;
+        __asm__ volatile ("movec %0, %%cacr" : : "d"(zero_cacr));
+
+        rdelay_calibrate();
+    
+        rdelay_ms(500);//
+//        RED_LED_ON();
+#if 0
+        uint8_t rom[80];
+        int16_t temp_tenths = 0;
+        uint16_t saved_sr;
+        __asm__ volatile ("move.w %%sr, %0\n\tori.w #0x0700, %%sr" : "=d"(saved_sr) : : "cc");
+        bool rom_ok  = ds18b20_read_rom(rom);
+        bool temp_ok = ds18b20_read_temp_tenths(&temp_tenths);
+        __asm__ volatile ("move.w %0, %%sr" : : "d"(saved_sr) : "cc");
+        printf("\r\n======================================================\r\n");
+        printf(" rosco_m68k Classic v2 (68030) Multi-Bus Data Logger\r\n");
+        printf("======================================================\r\n");
+        printf("Clock scale: %lu (x16)\r\n", rdelay_scale_x16);
+
+        if (rom_ok) {
+            printf("1-Wire DS18B20 ROM: %02X %02X %02X %02X %02X %02X %02X %02X [CRC OK]\r\n",
+                   *(rom + 0), *(rom + 1), *(rom + 2), *(rom + 3),
+                   *(rom + 4), *(rom + 5), *(rom + 6), *(rom + 7));
+        } else {
+            printf("1-Wire DS18B20: Not detected on Pin 23\r\n");
+        }
+
+        if (temp_ok) {
+            int16_t whole = (int16_t)(temp_tenths / 10);
+            int16_t frac  = (int16_t)(temp_tenths < 0 ? -(temp_tenths % 10) : (temp_tenths % 10));
+            printf("1-Wire DS18B20 Temp: %d.%d C\r\n", whole, frac);
+        } else {
+            printf("1-Wire DS18B20 Temp: Read failed\r\n");
+        }
+
+        ri2c_init();
+        rpar_init();
+        uint8_t sw_init = rpar_read_a();
+        rpar_write_a(sw_init);
+        printf("Parallel Port A   : Initial Switches IN_A = 0x%02X\r\n", sw_init);
+    //    uint8_t rom[ROM_BUF_LEN];
+        if (ds18b20_read_rom(rom)) {
+            printf("1-Wire DS18B20 ROM: %02X %02X %02X %02X %02X %02X %02X %02X [CRC OK]\r\n",
+                   *(rom + 0), *(rom + 1), *(rom + 2), *(rom + 3),
+                   *(rom + 4), *(rom + 5), *(rom + 6), *(rom + 7));
+        } else {
+            printf("1-Wire DS18B20: Not detected on Pin 23\r\n");
+        }
+#endif
+
 	
     e68SetDisplayOpt(E68K_DISPLAY_PROMPT_OFF);
     e68SetEcho(true);
     print_help();
-
     while (1) {
         e68Print("030> ");
-        uint16_t len = e68ReadlnStr(readline_buf);
+//        uint16_t len = e68ReadlnStr(readline_buf);
+        uint16_t len = mon_readline(readline_buf, sizeof(readline_buf));
         if (len >= LINE_BUF_SIZE) len = LINE_BUF_SIZE - 1;
         readline_buf[len] = '\0';
         char *p = skip_spaces(readline_buf);
@@ -475,6 +531,10 @@ void kmain(void) {
 	    cmd_load(p + 4);
 	    continue;
 	}
+	if (strncmp(p, "save", 4) == 0 && (*(p + 4) == '\0' || *(p + 4) == ' ')) {
+	    cmd_save(p + 4);
+	    continue;
+	}
 	if (strncmp(p, "dis", 3) == 0 && (*(p + 3) == '\0' || *(p + 3) == ' ')) {
 	    cmd_disasm(p + 3, &current_addr);
 	    continue;
@@ -485,6 +545,10 @@ void kmain(void) {
 	}
 	if (strncmp(p, "partest", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) {
 	    cmd_partest(p + 7);
+	    continue;
+	}
+	if (strcmp(p, "logger") == 0) {
+    	    cmd_logger();
 	    continue;
 	}
 	if (strncmp(p, "pldtest", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) { if (check_exp_board()) cmd_pldtest(); continue; }

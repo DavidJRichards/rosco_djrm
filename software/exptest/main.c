@@ -7,6 +7,7 @@
 #include "rosco_ds18b20.h"
 #include "rosco_io_irq.h"
 #include "rosco_delay.h"
+#include "rosco_parallel.h"
 
 /* Onboard MC68681/XR68C681 DUART Red LED (OP3 = 0x08) */
 #define DUART_OPR_SET   ((volatile uint8_t *)0x00F0001D)
@@ -16,25 +17,54 @@
 #define RED_LED_OFF()   (*DUART_OPR_CLR = RED_LED_MASK)
 
 /* 24C32 4KB EEPROM Layout (4,096 bytes total: 0x0000..0x0FFF):
- *   0x0000..0x0001 : Magic header ('R', 'L')
+ *   0x0000..0x0001 : Magic header ('R', '2' for 10-byte v2 records)
  *   0x0002..0x0003 : Total stored record count (big-endian uint16_t)
  *   0x0004..0x0005 : Configured logging period in seconds (big-endian uint16_t)
- *   0x0008..0x0FFF : 511 records x 8 bytes each (4,088 bytes)
+ *   0x0008..0x0FF7 : 408 records x 10 bytes each (4,080 bytes)
+ *     [0..5] YY, MM, DD, HH, MM, SS
+ *     [6..7] Temperature in tenths of deg C (big-endian int16_t)
+ *     [8]    Parallel Port A switch state (74HCT541 @ 0x00F00051)
+ *     [9]    Trigger source (0=BOOT, 1=TIMER, 2=BUTTON, 3=SWITCH)
  */
 #define EE_MAGIC_0      0x52  /* 'R' */
-#define EE_MAGIC_1      0x4C  /* 'L' */
+#define EE_MAGIC_1      0x32  /* '2' */
 #define EE_HDR_ADDR     0x0000
 #define EE_DATA_BASE    0x0008
-#define EE_MAX_RECORDS  511
+#define EE_MAX_RECORDS  408
 #define DEFAULT_PERIOD  10
 
 #define ROM_BUF_LEN     8
 #define HDR_BUF_LEN     6
-#define REC_BUF_LEN     8
+#define REC_BUF_LEN     10
 #define NUM_PRESETS     6
 
+enum {
+    TRIG_BOOT   = 0,
+    TRIG_TIMER  = 1,
+    TRIG_BUTTON = 2,
+    TRIG_SWITCH = 3
+};
+
+static const char *trigger_name(uint8_t code) {
+    switch (code) {
+        case TRIG_BOOT:   return "BOOT";
+        case TRIG_TIMER:  return "TIMER";
+        case TRIG_BUTTON: return "BUTTON";
+        case TRIG_SWITCH: return "SWITCH";
+        default:          return "UNKNOWN";
+    }
+}
+
 static void delay_ms(uint32_t ms) {
-	rdelay_ms(ms);
+    rdelay_ms(ms);
+}
+
+static void update_parallel_leds(bool mirror_switches, uint16_t record_count) {
+    if (mirror_switches) {
+        rpar_write_a(rpar_read_a());
+    } else {
+        rpar_write_a((uint8_t)(record_count & 0xFF));
+    }
 }
 
 static void eeprom_load_config(uint16_t *count, uint16_t *period_s) {
@@ -72,7 +102,7 @@ static void eeprom_save_period(uint16_t period_s) {
     (void)ee24_write_byte(0x0005, (uint8_t)(period_s & 0xFF));
 }
 
-static bool log_sample_to_eeprom(uint16_t *count, const char *trigger) {
+static bool log_sample_to_eeprom(uint16_t *count, uint8_t trig_code, bool mirror_switches) {
     ds1307_time_t now;
     int16_t temp_tenths = 0;
 
@@ -80,13 +110,25 @@ static bool log_sample_to_eeprom(uint16_t *count, const char *trigger) {
         printf("  [ERR] DS1307 RTC read failed\r\n");
         return false;
     }
+#if 1
+    rio_irq2_disable();
+    bool ok = ds18b20_read_temp_tenths(&temp_tenths);
+    rio_irq2_enable();
+    if (!ok) {
+        printf("  [ERR] DS18B20 read failed\r\n");
+        return false;
+    }
+#else
     if (!ds18b20_read_temp_tenths(&temp_tenths)) {
         printf("  [ERR] DS18B20 read failed\r\n");
         return false;
     }
+#endif
+    uint8_t sw_val = rpar_read_a();
 
-    /* Pulse Red LED OFF during the 24C32 EEPROM write transaction */
+    /* Pulse Red LED OFF & invert parallel LEDs briefly during EEPROM write */
     RED_LED_OFF();
+    rpar_write_a((uint8_t)~rpar_get_shadow_a());
 
     uint16_t slot = (uint16_t)(*count % EE_MAX_RECORDS);
     uint16_t addr = (uint16_t)(EE_DATA_BASE + (slot * REC_BUF_LEN));
@@ -100,10 +142,13 @@ static bool log_sample_to_eeprom(uint16_t *count, const char *trigger) {
     *(rec + 5) = now.seconds;
     *(rec + 6) = (uint8_t)((uint16_t)temp_tenths >> 8);
     *(rec + 7) = (uint8_t)((uint16_t)temp_tenths & 0xFF);
+    *(rec + 8) = sw_val;
+    *(rec + 9) = trig_code;
 
     for (uint16_t i = 0; i < REC_BUF_LEN; i++) {
         if (!ee24_write_byte((uint16_t)(addr + i), *(rec + i))) {
             RED_LED_ON();
+            update_parallel_leds(mirror_switches, *count);
             printf("  [ERR] 24C32 write failed at 0x%04X\r\n", addr + i);
             return false;
         }
@@ -113,18 +158,19 @@ static bool log_sample_to_eeprom(uint16_t *count, const char *trigger) {
     eeprom_save_count(*count);
     delay_ms(40);
     RED_LED_ON();
+    update_parallel_leds(mirror_switches, *count);
 
     int16_t whole = (int16_t)(temp_tenths / 10);
     int16_t frac  = (int16_t)(temp_tenths < 0 ? -(temp_tenths % 10) : (temp_tenths % 10));
 
-    printf("[#%03u | %-6s] 20%02u-%02u-%02u %02u:%02u:%02u -> %d.%d C (Slot %03u @ 0x%04X)\r\n",
-           *count, trigger,
+    printf("[#%03u | %-6s] 20%02u-%02u-%02u %02u:%02u:%02u | %d.%d C | SW=0x%02X (Slot %03u @ 0x%04X)\r\n",
+           *count, trigger_name(trig_code),
            now.year, now.month, now.day,
            now.hours, now.minutes, now.seconds,
-           whole, frac, slot + 1, addr);
+           whole, frac, sw_val, slot + 1, addr);
     return true;
 }
-
+// cut
 static void dump_eeprom_log(uint16_t count) {
     uint16_t shown = (count > EE_MAX_RECORDS) ? EE_MAX_RECORDS : count;
     printf("\r\n--- Stored 24C32 4KB EEPROM Log (%u / %u slots used) ---\r\n",
@@ -142,24 +188,25 @@ static void dump_eeprom_log(uint16_t count) {
             break;
         }
         if (*(rec + 0) == 0xFF) {
-            continue; /* Skip factory-erased 0xFF slot */
-        }        int16_t t = (int16_t)(((uint16_t)(*(rec + 6)) << 8) | *(rec + 7));
+            continue;
+        }
+        int16_t t = (int16_t)(((uint16_t)(*(rec + 6)) << 8) | *(rec + 7));
         int16_t whole = (int16_t)(t / 10);
         int16_t frac  = (int16_t)(t < 0 ? -(t % 10) : (t % 10));
 
-        printf("  Slot %03u: 20%02u-%02u-%02u %02u:%02u:%02u | %d.%d C\r\n",
-               idx + 1,
+        printf("  Slot %03u [%-6s]: 20%02u-%02u-%02u %02u:%02u:%02u | %d.%d C | SW=0x%02X\r\n",
+               idx + 1, trigger_name(*(rec + 9)),
                *(rec + 0), *(rec + 1), *(rec + 2),
                *(rec + 3), *(rec + 4), *(rec + 5),
-               whole, frac);
+               whole, frac, *(rec + 8));
     }
-    printf("--------------------------------------------------------\r\n\r\n");
+    printf("--------------------------------------------------------------------\r\n\r\n");
 }
 
 static void export_eeprom_csv(uint16_t count) {
     uint16_t shown = (count > EE_MAX_RECORDS) ? EE_MAX_RECORDS : count;
     printf("\r\n--- BEGIN CSV ---\r\n");
-    printf("slot,timestamp,temp_c\r\n");
+    printf("slot,source,timestamp,temp_c,switches_hex\r\n");
 
     uint8_t rec[REC_BUF_LEN];
     for (uint16_t idx = 0; idx < shown; idx++) {
@@ -168,34 +215,67 @@ static void export_eeprom_csv(uint16_t count) {
             break;
         }
         if (*(rec + 0) == 0xFF) {
-            continue; /* Skip factory-erased 0xFF slot */
+            continue;
         }
         int16_t t = (int16_t)(((uint16_t)(*(rec + 6)) << 8) | *(rec + 7));
         int16_t whole = (int16_t)(t / 10);
         int16_t frac  = (int16_t)(t < 0 ? -(t % 10) : (t % 10));
 
-        printf("%u,20%02u-%02u-%02u %02u:%02u:%02u,%d.%d\r\n",
-               idx + 1,
+        printf("%u,%s,20%02u-%02u-%02u %02u:%02u:%02u,%d.%d,0x%02X\r\n",
+               idx + 1, trigger_name(*(rec + 9)),
                *(rec + 0), *(rec + 1), *(rec + 2),
                *(rec + 3), *(rec + 4), *(rec + 5),
-               whole, frac);
+               whole, frac, *(rec + 8));
     }
     printf("--- END CSV ---\r\n\r\n");
 }
 
 void kmain(void) {
-    delay_ms(500);
+    uint32_t zero_cacr = 0;
+    __asm__ volatile ("movec %0, %%cacr" : : "d"(zero_cacr));
+
+    rdelay_calibrate();
+    
+    rdelay_ms(500);
     RED_LED_ON();
 
+    uint8_t rom[ROM_BUF_LEN];
+    int16_t temp_tenths = 0;
+    uint16_t saved_sr;
+    __asm__ volatile ("move.w %%sr, %0\n\tori.w #0x0700, %%sr" : "=d"(saved_sr) : : "cc");
+    bool rom_ok  = ds18b20_read_rom(rom);
+    bool temp_ok = ds18b20_read_temp_tenths(&temp_tenths);
+    __asm__ volatile ("move.w %0, %%sr" : : "d"(saved_sr) : "cc");
     printf("\r\n======================================================\r\n");
     printf(" rosco_m68k Classic v2 (68030) Multi-Bus Data Logger\r\n");
     printf("======================================================\r\n");
-
-    rdelay_calibrate();
-    ri2c_init();
     printf("Clock scale: %lu (x16)\r\n", rdelay_scale_x16);
 
-    uint8_t rom[ROM_BUF_LEN];
+    if (rom_ok) {
+        printf("1-Wire DS18B20 ROM: %02X %02X %02X %02X %02X %02X %02X %02X [CRC OK]\r\n",
+               *(rom + 0), *(rom + 1), *(rom + 2), *(rom + 3),
+               *(rom + 4), *(rom + 5), *(rom + 6), *(rom + 7));
+    } else {
+        printf("1-Wire DS18B20: Not detected on Pin 23\r\n");
+    }
+
+    if (temp_ok) {
+        int16_t whole = (int16_t)(temp_tenths / 10);
+        int16_t frac  = (int16_t)(temp_tenths < 0 ? -(temp_tenths % 10) : (temp_tenths % 10));
+        printf("1-Wire DS18B20 Temp: %d.%d C\r\n", whole, frac);
+    } else {
+        printf("1-Wire DS18B20 Temp: Read failed\r\n");
+    }
+
+    temp_ok=temp_ok;
+    rom_ok=rom_ok;
+    
+    ri2c_init();
+    rpar_init();
+    uint8_t sw_init = rpar_read_a();
+    rpar_write_a(sw_init);
+    printf("Parallel Port A   : Initial Switches IN_A = 0x%02X\r\n", sw_init);
+//    uint8_t rom[ROM_BUF_LEN];
     if (ds18b20_read_rom(rom)) {
         printf("1-Wire DS18B20 ROM: %02X %02X %02X %02X %02X %02X %02X %02X [CRC OK]\r\n",
                *(rom + 0), *(rom + 1), *(rom + 2), *(rom + 3),
@@ -216,13 +296,19 @@ void kmain(void) {
     }
     rio_irq2_enable();
 
+    bool mirror_switches = true;
+    bool log_on_switch   = false;
+    uint8_t last_sw      = sw_init;
+
     printf("\r\nControls:\r\n");
     printf("  - Auto-logs every %u seconds via DS1307 1Hz IRQ2\r\n", period_s);
     printf("  - Press Board Button (Pin 11) for immediate sample\r\n");
     printf("  - Keys: [+] +5s  [-] -5s  [p] Preset (2/5/10/30/60/300s)\r\n");
+    printf("          [l] LED mode (Switch Mirror / Record Count)\r\n");
+    printf("          [s] Toggle auto-log on switch change\r\n");
     printf("          [d] Dump log  [e] Export CSV  [c] Clear log  [q] Quit\r\n\r\n");
 
-    (void)log_sample_to_eeprom(&record_count, "BOOT");
+    (void)log_sample_to_eeprom(&record_count, TRIG_BOOT, mirror_switches);
 
     const uint16_t presets[NUM_PRESETS] = { 2, 5, 10, 30, 60, 300 };
     uint8_t preset_idx = 2;
@@ -233,11 +319,20 @@ void kmain(void) {
     while (true) {
         rio_irq2_rearm();
 
+        uint8_t cur_sw = rpar_read_a();
+        if (cur_sw != last_sw) {
+            last_sw = cur_sw;
+            update_parallel_leds(mirror_switches, record_count);
+            if (log_on_switch) {
+                (void)log_sample_to_eeprom(&record_count, TRIG_SWITCH, mirror_switches);
+            }
+        }
+
         uint32_t cur_irq = rio_irq2_count();
         if (cur_irq != last_irq) {
             bool logged = false;
             if (rio_button_pressed()) {
-                logged = log_sample_to_eeprom(&record_count, "BUTTON");
+                logged = log_sample_to_eeprom(&record_count, TRIG_BUTTON, mirror_switches);
                 delay_ms(40);
                 while (rio_button_pressed() && !mcCheckchar()) {
                     delay_ms(10);
@@ -248,7 +343,7 @@ void kmain(void) {
                 sec_accum++;
                 if (sec_accum >= period_s) {
                     sec_accum = 0;
-                    logged = log_sample_to_eeprom(&record_count, "TIMER");
+                    logged = log_sample_to_eeprom(&record_count, TRIG_TIMER, mirror_switches);
                 }
             }
 
@@ -277,13 +372,23 @@ void kmain(void) {
                 sec_accum = 0;
                 eeprom_save_period(period_s);
                 printf("Logging period preset: %u seconds (saved to EEPROM).\r\n", period_s);
+            } else if (ch == 'l' || ch == 'L') {
+                mirror_switches = !mirror_switches;
+                update_parallel_leds(mirror_switches, record_count);
+                printf("LED display mode: %s\r\n",
+                       mirror_switches ? "Mirror Switches (74HCT541 -> 74HCT574)"
+                                       : "Binary Record Counter");
+            } else if (ch == 's' || ch == 'S') {
+                log_on_switch = !log_on_switch;
+                printf("Auto-log on switch change: %s\r\n", log_on_switch ? "ENABLED" : "DISABLED");
             } else if (ch == 'd' || ch == 'D') {
                 dump_eeprom_log(record_count);
             } else if (ch == 'e' || ch == 'E') {
-                 export_eeprom_csv(record_count);
+                export_eeprom_csv(record_count);
             } else if (ch == 'c' || ch == 'C') {
                 record_count = 0;
                 eeprom_save_count(0);
+                update_parallel_leds(mirror_switches, record_count);
                 printf("EEPROM log counter reset to 0.\r\n");
             } else if (ch == 'q' || ch == 'Q') {
                 break;
@@ -293,6 +398,7 @@ void kmain(void) {
 
     rio_irq2_disable();
     (void)ds1307_set_sqw(false);
+    rpar_write_a(0x00);
     RED_LED_ON();
     printf("\r\nLogger stopped cleanly & SQW parked high.\r\n");
 }

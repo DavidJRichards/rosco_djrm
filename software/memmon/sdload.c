@@ -114,3 +114,118 @@ void cmd_load(char *args) {
     print_hex32(load_addr + (total > 0 ? total - 1 : 0));
     e68Println(")");
 }
+
+void cmd_save(char *args) {
+    char *p = skip_spaces(args);
+    if (*p == '\0') {
+        e68Println("Usage: save <filename> <start_addr> <end_addr | +len>");
+        return;
+    }
+
+    char path[MAX_PATH_LEN];
+    size_t i = 0;
+    if (*p != '/') {
+        path[i++] = '/';
+    }
+    while (*p != '\0' && *p != ' ' && *p != '\t' && i < (MAX_PATH_LEN - 1)) {
+        path[i++] = *p++;
+    }
+    path[i] = '\0';
+
+    uint32_t start_addr = 0;
+    if (!parse_hex(&p, &start_addr)) {
+        e68Println("Error: Missing or invalid start address.");
+        return;
+    }
+
+    p = skip_spaces(p);
+    bool is_len = false;
+    if (*p == '+') {
+        is_len = true;
+        p++;
+    }
+
+    uint32_t second_val = 0;
+    if (!parse_hex(&p, &second_val)) {
+        e68Println("Error: Missing or invalid end address or +length.");
+        return;
+    }
+
+    uint32_t byte_len = 0;
+    if (is_len) {
+        byte_len = second_val;
+    } else {
+        if (second_val < start_addr) {
+            e68Println("Error: End address must be >= start address.");
+            return;
+        }
+        byte_len = (second_val - start_addr) + 1UL;
+    }
+
+    if (byte_len == 0) {
+        e68Println("Error: Byte length is 0.");
+        return;
+    }
+
+    /* Probe entire range for Bus Errors before opening SD file */
+    uint8_t dummy = 0;
+    for (uint32_t off = 0; off < byte_len; off++) {
+        if (!safe_read8(start_addr + off, &dummy)) {
+            e68Print("[BUS ERROR] Unreadable memory at 0x");
+            print_hex32(start_addr + off);
+            e68Println("");
+            return;
+        }
+    }
+
+    if (!ensure_sd_mounted()) return;
+
+    void *file = fl_fopen(path, "w");
+    if (!file) {
+        e68Print("Open for write failed: ");
+        e68Println(path);
+        return;
+    }
+
+    e68Print("Saving 0x");
+    print_hex32(byte_len);
+    e68Print(" bytes (0x");
+    print_hex32(start_addr);
+    e68Print(" .. 0x");
+    print_hex32(start_addr + byte_len - 1UL);
+    e68Print(") to ");
+    e68Print(path);
+    e68Println("...");
+
+    /* Copy via small RAM staging buffer so ROM/I/O regions write cleanly */
+    uint8_t chunk[512];
+    uint32_t written = 0;
+    bool ok = true;
+
+    while (written < byte_len) {
+        uint32_t n = byte_len - written;
+        if (n > sizeof(chunk)) n = sizeof(chunk);
+
+        for (uint32_t b = 0; b < n; b++) {
+            (void)safe_read8(start_addr + written + b, &chunk[b]);
+        }
+
+        int w = fl_fwrite(chunk, 1, (int)n, file);
+        if (w != (int)n) {
+            ok = false;
+            break;
+        }
+        written += n;
+    }
+
+    fl_fclose(file);
+
+    if (!ok) {
+        e68Println("Error: SD card write failed.");
+        return;
+    }
+
+    e68Print("Saved ");
+    print_hex32(written);
+    e68Println(" (hex) bytes successfully.");
+}

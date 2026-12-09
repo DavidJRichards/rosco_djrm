@@ -1,6 +1,6 @@
 # `memmon` 68000/68030 Interactive Assembler & Debugger Guide
 
-Reference guide for the integrated single-line assembler, `TRAP #14` software breakpoints, 68030 hardware Trace single-stepping, register editor, and `rosco_m68k` hardware/firmware symbol resolver.
+Reference guide for the integrated single-line assembler, `TRAP #12` software breakpoints, 68030 hardware Trace single-stepping, register editor, and `rosco_m68k` hardware/firmware symbol resolver.
 
 ---
 
@@ -10,7 +10,7 @@ Reference guide for the integrated single-line assembler, `TRAP #14` software br
 | :--- | :--- | :--- |
 | **`asm`** | `[addr]` | Interactive line-by-line 68000/68030 assembler (blank line or `.` exits) |
 | **`dis`** | `[addr] [lines]` | Bus-error-safe 68000/68030 disassembler (defaults to cursor, 16 lines) |
-| **`bp`** | `[addr]` | Set a `TRAP #14` software breakpoint at an even RAM address, or list active breakpoints |
+| **`bp`** | `[addr]` | Set a `TRAP #12` software breakpoint at an even RAM address, or list active breakpoints |
 | **`bc`** | `[addr]` | Clear one breakpoint at `addr`, or clear all active breakpoints |
 | **`reg`** | `[reg] [val]` | Display all 68030 registers (`D0–D7`, `A0–A7`, `USP`, `PC`, `SR`, `CACR`, `VBR`) or modify one |
 | **`sym`** | `[filter]` | Display built-in `rosco_m68k` firmware & expansion board symbols (optionally filtered) |
@@ -69,8 +69,8 @@ Enter `asm [addr]` to assemble instructions directly into RAM. Each line is veri
 ## 4. Breakpoints, Single-Stepping & Register Inspection (`bp`, `reg`, `bp>`)
 
 ### Software Breakpoints (`bp` / `bc`)
-* `bp <addr>` saves the original 16-bit instruction at `<addr>` (up to 8 active slots) and patches `0x4E4E` (`TRAP #14`, Vector 46 at `0x000000B8`).
-* When execution reaches the breakpoint—or encounters an inline `TRAP #14` instruction—the exception handler saves `D0–D7`, `A0–A7`, `USP`, `SR`, `PC`, `CACR`, and `VBR`, automatically restores the patched opcode, disassembles the next instruction, and opens the interactive **`bp>`** debug prompt.
+* `bp <addr>` saves the original 16-bit instruction at `<addr>` (up to 8 active slots) and patches `0x4E4E` (`TRAP #12`, Vector 44 at `0x000000B8`).
+* When execution reaches the breakpoint—or encounters an inline `TRAP #12` instruction—the exception handler saves `D0–D7`, `A0–A7`, `USP`, `SR`, `PC`, `CACR`, and `VBR`, automatically restores the patched opcode, disassembles the next instruction, and opens the interactive **`bp>`** debug prompt.
 
 ### Interactive `bp>` Prompt Commands
 
@@ -103,7 +103,7 @@ Interactive 68000/68030 Assembler (blank line or '.' to exit):
   13FC 0055 00F0 0053
 0x00200008 > moveq #0x42, d0
   7042
-0x0020000A > trap #14
+0x0020000A > trap #12
   4E4E
 0x0020000C > rts
   4E75

@@ -3,7 +3,9 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
+size_t mon_readline(char *buf, size_t max_len);
 void print_char(char c);
 void print_hex8(uint8_t val);
 void print_hex16(uint16_t val);

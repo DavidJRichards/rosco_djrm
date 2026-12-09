@@ -3,6 +3,9 @@
 uint32_t rdelay_scale_x16 = 40; /* Calibrated (loops/us * 16); default 20 MHz */
 
 void rdelay_calibrate(void) {
+#if 0
+	return;
+#else
     uint16_t saved_sr = 0;
     __asm__ volatile ("move.w %%sr, %0" : "=d" (saved_sr));
     uint16_t run_sr = (uint16_t)((saved_sr & 0xF8FF) | 0x0200); /* Ensure IRQ3 (100Hz) active */
@@ -33,6 +36,7 @@ void rdelay_calibrate(void) {
     }
 
     __asm__ volatile ("move.w %0, %%sr" : : "d" (saved_sr) : "cc");
+#endif
 }
 
 void rdelay_ms(uint32_t ms) {

@@ -344,7 +344,8 @@ void cmd_asm(char *args, uint32_t *last_addr) {
         e68Print("0x");
         print_hex32(pc);
         e68Print(" > ");
-        e68ReadlnStr(line_buf);
+//        e68ReadlnStr(line_buf);
+	mon_readline(line_buf, sizeof(line_buf));
 
         char *trimmed = skip_spaces(line_buf);
         if (*trimmed == '\0' || strcmp(trimmed, ".") == 0) {

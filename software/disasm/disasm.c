@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <easy68k/easy68k.h>
 #include "disasm.h"
+#include "debug.h"
 
 // Full implementation details and configuration masks can be placed here.
 // Core memory reader function:
@@ -165,7 +166,17 @@ static const RoscoSymbol roscoSymbols[] = {
     { 0x00F0001B, "DUART_IP_OPCR" },
     { 0x00F0001D, "DUART_STARTCC_OPRSET" },
     { 0x00F0001F, "DUART_STOPCC_OPRRST" },
-
+    
+#if 0
+    { 0x00F00043UL, "PLD1_SER_IO" },
+    { 0x00F0004DUL, "PLD1_BTN_RD" },
+    { 0x00F0004FUL, "PLD1_OW_RD"  },
+    { 0x00F00051UL, "PAR_IN_A"    },
+    { 0x00F00053UL, "PAR_OUT_A"   },
+    { 0x00F00055UL, "PAR_IN_B"    },
+    { 0x00F00057UL, "PAR_OUT_B"   },
+#endif
+    
     // Base Memory Map Regions
     { 0x00E00000, "ROM_BASE" },
     { 0x00F00000, "IO_BASE" },
@@ -176,8 +187,12 @@ static const char *Disass68kSymbolName(long addr, int size)
 {
     (void)size;
     uint32_t uaddr = (uint32_t)addr;
-    size_t count = sizeof(roscoSymbols) / sizeof(roscoSymbols[0]);
 
+    const char *dbg_sym = lookup_rosco_addr(uaddr);
+    if (dbg_sym != NULL)
+        return dbg_sym;
+
+    size_t count = sizeof(roscoSymbols) / sizeof(roscoSymbols[0]);
     for (size_t i = 0; i < count; ++i)
     {
         if (roscoSymbols[i].addr == uaddr)
