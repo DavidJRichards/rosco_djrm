@@ -1,3 +1,4 @@
+import os
 import sys
 import struct
 from PIL import Image
@@ -43,8 +44,13 @@ def convert_image(input_path, output_path, widescreen=False):
     print(f"Saved {output_path} ({target_w}x{target_h}, {len(header) + len(xosera_pal) + len(pixel_bytes)} bytes)")
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3:
-        print("Usage: python png2xosera.py <input_image> <output.xraw> [--wide]")
-        sys.exit(1)
     wide = "--wide" in sys.argv
-    convert_image(sys.argv[1], sys.argv[2], widescreen=wide)
+    args = [a for a in sys.argv[1:] if a != "--wide"]
+
+    if len(args) < 1:
+        print("Usage: python png2xosera.py <input_image> [output.xra] [--wide]")
+        sys.exit(1)
+
+    in_path = args[0]
+    out_path = args[1] if len(args) >= 2 else os.path.splitext(in_path)[0] + ".xra"
+    convert_image(in_path, out_path, widescreen=wide)

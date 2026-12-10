@@ -7,6 +7,7 @@
 #include "term.h"
 #include "debug.h"
 #include "disasm.h"
+#include "symbols.h"
 
 #define MAX_BREAKPOINTS   8
 #define BP_TRAP_OPCODE     0x4E4CU        /* TRAP #12 (leaves firmware TRAP #13/#14/#15 untouched!) */
@@ -285,82 +286,6 @@ void debug_init(void) {
     *vec_trace  = (uint32_t)(uintptr_t)trap12_isr;
 }
 
-// cut
-typedef struct {
-    const char *name;
-    uint32_t    addr;
-    const char *desc;
-} rosco_sym_t;
-
-static const rosco_sym_t rosco_syms[] = {
-    /* rosco_m68k Firmware / BIOS Data Area (BDA) */
-    { "_SYS_VECTORS",   0x00000000UL, "68030 Exception Vector Table (1KB)" },
-    { "_TIMER_100HZ",   0x0000040CUL, "Firmware 100Hz System Tick Counter (32-bit)" },
-    { "_CPU_INFO",      0x00000414UL, "Firmware CPU Type & Speed Info" },
-    { "_EFP_TABLE",     0x00000420UL, "Extension Function Pointer Table" },
-    { "_LOAD_ADDRESS",  0x00028000UL, "Standard roscode1.bin RAM Load Address" },
-    { "_ROM_BASE",      0x00E00000UL, "Onboard Firmware Flash ROM Base" },
-    { "_EMUTOS_BASE",   0x00E10000UL, "EmuTOS ROM Entry / Image Base" },
-
-    /* Onboard MC68681 / XR68C681 DUART ($F00001..$F0001F) */
-    { "DUART_BASE",     0x00F00001UL, "MC68681 / XR68C681 DUART Base" },
-    { "DUART_SRA",      0x00F00003UL, "DUART Channel A Status Register" },
-    { "DUART_TBA",      0x00F00007UL, "DUART Channel A Tx Holding Register" },
-    { "DUART_RBA",      0x00F00007UL, "DUART Channel A Rx Holding Register" },
-    { "DUART_ISR",      0x00F0000BUL, "DUART Interrupt Status Register" },
-    { "DUART_IMR",      0x00F0000BUL, "DUART Interrupt Mask Register" },
-    { "DUART_IVR",      0x00F00019UL, "DUART Interrupt Vector Register" },
-    { "DUART_OPR_SET",  0x00F0001DUL, "DUART Output Port Bit Set (0x08=Red LED)" },
-    { "DUART_OPR_CLR",  0x00F0001FUL, "DUART Output Port Bit Clear" },
-
-    /* Custom Dual-PLD Expansion Board ($F00043..$F00057) */
-    { "PLD1_SER_IO",    0x00F00043UL, "PLD1 Serial: Bit0=SDA, Bit1=SCL, Bit2=OW_DQ" },
-    { "PLD1_BTN_RD",    0x00F0004DUL, "PLD1 Input: Bit1=Button (Active Low)" },
-    { "PLD1_OW_RD",     0x00F0004FUL, "PLD1 Input: Bit0=SDA_LATCH, Bit1=OW_DQ" },
-    { "PAR_IN_A",       0x00F00051UL, "PLD2 Port A In  (74HCT541 #1 Switches)" },
-    { "PAR_OUT_A",      0x00F00053UL, "PLD2 Port A Out (74HCT574 #1 LEDs)" },
-    { "PAR_IN_B",       0x00F00055UL, "PLD2 Port B In  (74HCT541 #2)" },
-    { "PAR_OUT_B",      0x00F00057UL, "PLD2 Port B Out (74HCT574 #2)" }
-};
-
-#define NUM_ROSCO_SYMS (sizeof(rosco_syms) / sizeof(rosco_syms[0]))
-
-bool lookup_rosco_symbol(const char *name, uint32_t *val_out) {
-    for (size_t i = 0; i < NUM_ROSCO_SYMS; i++) {
-        if (strcmp(name, rosco_syms[i].name) == 0) {
-            *val_out = rosco_syms[i].addr;
-            return true;
-        }
-    }
-    return false;
-}
-
-const char *lookup_rosco_addr(uint32_t addr) {
-    for (size_t i = 0; i < NUM_ROSCO_SYMS; i++) {
-        if (rosco_syms[i].addr == addr) {
-            return rosco_syms[i].name;
-        }
-    }
-    return NULL;
-}
-
-void cmd_syms(char *args) {
-    char *filter = skip_spaces(args);
-    e68Println("--- rosco_m68k Hardware & Firmware Symbols ---");
-    for (size_t i = 0; i < NUM_ROSCO_SYMS; i++) {
-        if (*filter != '\0' && !str_contains(rosco_syms[i].name, filter)) {
-            continue;
-        }
-        e68Print("  0x");
-        print_hex32(rosco_syms[i].addr);
-        e68Print("  ");
-        print_str(rosco_syms[i].name);
-        size_t len = strlen(rosco_syms[i].name);
-        while (len++ < 16) print_char(' ');
-        print_str(rosco_syms[i].desc);
-        e68Println("");
-    }
-}
 
 void cmd_regs(char *args) {
     char *p = skip_spaces(args);

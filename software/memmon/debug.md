@@ -1,134 +1,172 @@
-# `memmon` 68000/68030 Interactive Assembler & Debugger Guide
+# memmon Debugger, Assembler & Hardware Diagnostics Guide
 
-Reference guide for the integrated single-line assembler, `TRAP #12` software breakpoints, 68030 hardware Trace single-stepping, register editor, and `rosco_m68k` hardware/firmware symbol resolver.
-
----
-
-## 1. Command Summary
-
-| Command | Arguments | Description |
-| :--- | :--- | :--- |
-| **`asm`** | `[addr]` | Interactive line-by-line 68000/68030 assembler (blank line or `.` exits) |
-| **`dis`** | `[addr] [lines]` | Bus-error-safe 68000/68030 disassembler (defaults to cursor, 16 lines) |
-| **`bp`** | `[addr]` | Set a `TRAP #12` software breakpoint at an even RAM address, or list active breakpoints |
-| **`bc`** | `[addr]` | Clear one breakpoint at `addr`, or clear all active breakpoints |
-| **`reg`** | `[reg] [val]` | Display all 68030 registers (`D0–D7`, `A0–A7`, `USP`, `PC`, `SR`, `CACR`, `VBR`) or modify one |
-| **`sym`** | `[filter]` | Display built-in `rosco_m68k` firmware & expansion board symbols (optionally filtered) |
-| **`go`** | `[addr]` | Flush 68030 I/D caches and execute subroutine at `addr` (default `0x00E10000`) |
+A complete reference for debugging, assembling, inspecting memory, and testing expansion peripherals on the **rosco_m68k Classic v2 (MC68030)** using **`memmon`**.
 
 ---
 
-## 2. Number Formats & Built-In `rosco_m68k` Symbols (`sym`)
+## 1. Architecture & Exception Vector Safety
 
-Every address and operand parser across `memmon` (`asm`, `dis`, `bp`, `bc`, `go`, `load`, `db`/`dw`/`dl`, `rb`/`rw`/`rl`, `wb`/`ww`/`wl`) accepts hexadecimal numbers, decimal prefixes, and built-in `rosco_m68k` symbol names interchangeably:
+`memmon` runs in **68030 Supervisor Mode** and hooks specific CPU exception vectors while preserving firmware services:
 
-* **Hexadecimal (Default):** `200000`, `0x200000`, or `$F00053`
-* **Decimal:** `#512` or `0d250`
-* **Symbol Names:** Resolved directly against the built-in symbol table (`sym [filter]`):
-
-| Symbol | Address | Description |
-| :--- | :--- | :--- |
-| `_SYS_VECTORS` | `0x00000000` | 68030 Exception Vector Table (1 KB) |
-| `_TIMER_100HZ` | `0x0000040C` | Firmware 100 Hz system tick counter (32-bit) |
-| `_CPU_INFO` | `0x00000414` | Firmware CPU type & speed info |
-| `_EFP_TABLE` | `0x00000420` | Extension Function Pointer table |
-| `_LOAD_ADDRESS` | `0x00028000` | Standard `roscode1.bin` RAM load address |
-| `_ROM_BASE` | `0x00E00000` | Onboard firmware Flash ROM base |
-| `_EMUTOS_BASE` | `0x00E10000` | EmuTOS ROM entry / image base |
-| `DUART_BASE` | `0x00F00001` | MC68681 / XR68C681 DUART base |
-| `DUART_SRA` | `0x00F00003` | DUART Channel A Status Register |
-| `DUART_TBA` / `RBA` | `0x00F00007` | DUART Channel A Tx / Rx Holding Register |
-| `DUART_ISR` / `IMR` | `0x00F0000B` | DUART Interrupt Status / Mask Register |
-| `DUART_IVR` | `0x00F00019` | DUART Interrupt Vector Register |
-| `DUART_OPR_SET` | `0x00F0001D` | DUART Output Port Bit Set (`0x08` = onboard Red LED) |
-| `DUART_OPR_CLR` | `0x00F0001F` | DUART Output Port Bit Clear |
-| `PLD1_SER_IO` | `0x00F00043` | PLD #1 Serial I/O (`Bit 0=SDA`, `Bit 1=SCL`, `Bit 2=OW_DQ`) |
-| `PLD1_BTN_RD` | `0x00F0004D` | PLD #1 Push-Button Input (`Bit 1`, active-low) |
-| `PLD1_OW_RD` | `0x00F0004F` | PLD #1 1-Wire Readback (`Bit 0=SDA_LATCH`, `Bit 1=OW_DQ`) |
-| `PAR_IN_A` | `0x00F00051` | PLD #2 Port A Input (`74HCT541 #1` 8-bit switches) |
-| `PAR_OUT_A` | `0x00F00053` | PLD #2 Port A Output (`74HCT574 #1` 8-bit LEDs) |
-| `PAR_IN_B` | `0x00F00055` | PLD #2 Port B Input (`74HCT541 #2`) |
-| `PAR_OUT_B` | `0x00F00057` | PLD #2 Port B Output (`74HCT574 #2`) |
+| Vector | Address | Exception | `memmon` Usage |
+| :--- | :--- | :--- | :--- |
+| **2** | `0x00000008` | Bus Error (`BERR`) | Caught temporarily during `rb`/`rw`/`rl`, `wb`/`ww`/`wl`, `db`/`dw`/`dl`, `scan`, and `test` so unmapped bus reads display `XX` instead of halting the system. |
+| **9** | `0x00000024` | Hardware Trace (`SR.T1`) | Used by the `s` (single-step) command inside the `bp>` debugger prompt to execute exactly one instruction and re-enter the debugger. |
+| **26** | `0x00000068` | Level 2 Autovector (`IRQ2`) | Used by `irqtest` and `logger` for 1 Hz square-wave timing from the DS1307 RTC (`JP3 Pin 28`). |
+| **44** | `0x000000B0` | `TRAP #12` (`0x4E4C`) | Used exclusively for software breakpoints (`bp`). Leaves firmware `TRAP #13` (SD/SPI), `TRAP #14` (EFP), and `TRAP #15` (`libeasy68k` console I/O) untouched. |
 
 ---
 
-## 3. Single-Line 68000/68030 Assembler (`asm`)
+## 2. Terminal Line Editor & History (`mon_readline`)
 
-Enter `asm [addr]` to assemble instructions directly into RAM. Each line is verified via read-back (`safe_write16` / `safe_read16`) and the 68030 instruction and data caches are flushed automatically upon exit (enter a blank line or `.` to return to `030>`).
+All interactive prompts (`030>`, `asm`, and `bp>`) use a VT100-compatible bounded line editor with an 8-entry command history ring buffer:
 
-### Supported Mnemonics & Addressing Modes
-* **Addressing Modes:** `Dn`, `An` (`SP`), `(An)`, `(An)+`, `-(An)`, `$abs.L` / symbols, and `#imm`
-* **Control & Traps:** `NOP`, `RTS`, `RTE`, `RTR`, `RESET`, `ILLEGAL`, `TRAP #0..15` (accepts decimal `0..15` or hex `0x0..0xF`)
-* **Data Movement:** `MOVE.B/.W/.L`, `MOVEA.W/.L`, `MOVEQ #imm8, Dn`, `LEA <abs|sym>, An`, `CLR.B/.W/.L`
-* **Arithmetic & Logic:** `ADD`, `SUB`, `CMP`, `AND`, `OR`, `ADDQ #1..8`, `SUBQ #1..8`, `TST.B/.W/.L`
-* **Branches & Jumps:** `BRA`, `BSR`, `BEQ`, `BNE`, `BCS`/`BLO`, `BCC`/`BHS`, `BMI`, `BPL`, `BLT`, `BGE`, `BLE`, `BGT`, `BHI`, `BLS`, `BVC`, `BVS` (auto-selects 8-bit or 16-bit PC-relative displacement), `DBRA`/`DBF Dn, target`, `JMP`, `JSR`
-* **Data Directives:** `DC.W <val>`, `DC.L <val>`
+| Key / Escape Sequence | Action |
+| :--- | :--- |
+| `Left` / `Right` Arrow | Move cursor one character left or right within the current line |
+| `Up` / `Down` Arrow | Recall previous or next command from the 8-entry history buffer |
+| `Home` / `Ctrl+A` | Move cursor to the start of the line |
+| `End` / `Ctrl+E` | Move cursor to the end of the line |
+| `Backspace` / `Delete` | Delete character before (`BS`/`DEL`) or at (`Delete`) the cursor |
+| `Ctrl+U` | Erase the entire current line and reset cursor to column 0 |
+| `Enter` (`CR`/`LF`) | Submit command (empty lines are ignored by history; duplicate consecutive commands are deduplicated) |
 
 ---
 
-## 4. Breakpoints, Single-Stepping & Register Inspection (`bp`, `reg`, `bp>`)
+## 3. Unified Symbol Table (`symbols.h` / `symbols.c`)
 
-### Software Breakpoints (`bp` / `bc`)
-* `bp <addr>` saves the original 16-bit instruction at `<addr>` (up to 8 active slots) and patches `0x4E4E` (`TRAP #12`, Vector 44 at `0x000000B8`).
-* When execution reaches the breakpoint—or encounters an inline `TRAP #12` instruction—the exception handler saves `D0–D7`, `A0–A7`, `USP`, `SR`, `PC`, `CACR`, and `VBR`, automatically restores the patched opcode, disassembles the next instruction, and opens the interactive **`bp>`** debug prompt.
+`memmon` maintains a single sorted symbol table (`O(log N)` binary search by address; case-insensitive lookup by name) shared across **`dis`**, **`asm`**, **`bp`**, **`db`/`dw`/`dl`**, **`go`**, and **`sym`**:
 
-### Interactive `bp>` Prompt Commands
+```text
+030> sym PLD1
+00F00043  PLD1_SER_IO           PLD1 Serial: Bit0=SDA, Bit1=SCL, Bit2=OW_DQ
+00F0004D  PLD1_BTN_RD           PLD1 Input: Bit1=Button (Active Low)
+00F0004F  PLD1_OW_RD            PLD1 Input: Bit0=SDA_LATCH, Bit1=OW_DQ
+```
+
+### Symbol Groups Included
+* **CPU Exception Vectors (`0x00000000`–`0x000000BC`):** `VEC_RESET_SSP` through `VEC_TRAP15_E68K` (including `VEC_TRACE` and `VEC_TRAP12`).
+* **Firmware System Data Block & EFPs (`0x00000400`–`0x00000490`):** `_TIMER_100HZ`, `SDB_CPU_INFO`, `EFP_PRINT`, `EFP_SD_READ`, etc.
+* **Onboard ROM & MC68681/XR68C681 DUART (`0x00E00000`–`0x00F0001F`):** `ROM_BASE`, `EMUTOS_ROM_BASE`, `DUART_SRA`, `DUART_RBA_TBA`, `DUART_OPR_SET`, `DUART_OPR_CLR`, etc.
+* **Dual-PLD Expansion Board (`0x00F00043`–`0x00F00057`):** `PLD1_SER_IO`, `PLD1_BTN_RD`, `PLD1_OW_RD`, `PAR_IN_A`, `PAR_OUT_A`, `PAR_IN_B`, `PAR_OUT_B`.
+* **Expansion I/O & Atari ST / EmuTOS Registers (`0x00F80000`–`0xFFFFFC06`):** `EXP_DUART_*`, `ST_VBASE*`, `ST_PSG_*`, `MFP_*`, `ACIA_*`.
+
+---
+
+## 4. Interactive Single-Line Assembler (`asm`)
+
+Enter interactive assembly mode at any RAM address or symbol (default `0x00200000`):
+
+```text
+030> asm 0x200000
+00200000: move.b PAR_IN_A, d0
+  00200000: 1039 00F0 0051         move.b    PAR_IN_A,d0
+00200006: move.b d0, PAR_OUT_A
+  00200006: 13C0 00F0 0053         move.b    d0,PAR_OUT_A
+0020000C: bra.s 0x200000
+  0020000C: 60F2                   bra.s     $00200000
+0020000E: .
+```
+
+### Assembler Features & Rules
+* **Immediate Disassembly Feedback:** Every assembled instruction is immediately disassembled back to the console so you can verify opcodes, addressing modes, and branch displacements.
+* **Automatic Cache Flush:** Exiting `asm` (via `.` or an empty line) flushes the 68030 Instruction and Data caches (`CACR`) so newly written opcodes execute safely.
+* **Supported Addressing Modes:** Data/Address registers (`D0–D7`, `A0–A7`, `SP`), indirect `(An)`, post-increment `(An)+`, pre-decrement `-(An)`, displacement `d16(An)`, indexed `d8(An,Xn)`, immediate `#val`, absolute `.w`/`.l`, symbol names (`PAR_OUT_A`), and PC-relative branches (`BRA`, `BSR`, `Bcc`, `DBcc`).
+
+---
+
+## 5. Breakpoints, Single-Stepping & Register Inspection
+
+### Setting & Managing Breakpoints (`030>`)
 
 | Command | Action |
 | :--- | :--- |
-| **`c`** / **`cont`** | Clear Trace bit (`T=0`) and resume execution from `g_regs.pc` |
-| **`s`** / **`step`** | Set 68030 hardware Trace bit (`SR \|= 0x8000`, Vector 9) to execute one instruction and pause again |
-| **`reg [r] [val]`** | View registers or update `d0–d7`, `a0–a7`, `sp`, `usp`, `pc`, `sr`, `cacr`, or `vbr` before continuing |
-| **`dis [addr] [n]`** | Disassemble instructions (defaults to current `PC`) |
-| **`db [addr] [len]`** | Dump memory bytes around the breakpoint |
-| **`bp [addr]`** / **`bc [addr]`** | Set or clear breakpoints while paused |
-| **`sym [filter]`** | Look up `rosco_m68k` symbols while paused |
-| **`q`** / **`abort`** | Abort the paused routine and return cleanly to the `030>` prompt |
+| `bp <addr\|sym>` | Save original 16-bit opcode at `<addr>` and patch `0x4E4C` (`TRAP #12`). Up to **8** simultaneous breakpoints are supported. |
+| `bp` | Display all active breakpoint slots (`#0`–`#7`), addresses, and saved original opcodes. |
+| `bc <addr\|sym>` | Restore original opcode and free the breakpoint slot at `<addr>`. |
+| `bc` | Clear all active breakpoints and restore all original opcodes. |
+| `go [addr\|sym]` | Jump to `[addr]` (default `0x00E10000`) with current registers/breakpoints active. |
+
+### Interactive Breakpoint Prompt (`bp>`)
+
+When target code hits a `TRAP #12` breakpoint (or finishes a hardware trace single-step), `memmon` saves all CPU registers (`D0–D7`, `A0–A7`, `USP`, `PC`, `SR`, `CACR`, `VBR`), temporarily restores the original instruction opcode at `PC`, prints the register dump plus the next disassembled instruction, and enters **`bp>`**:
+
+| Command | Action |
+| :--- | :--- |
+| `s` | **Single-Step:** Sets `SR.T1` (`0x8000`) and executes **one** instruction via Vector 9 (`VEC_TRACE`), automatically re-arming any breakpoint at the stepped address afterward. |
+| `c` | **Continue:** Re-arms breakpoints and resumes full-speed execution. |
+| `reg` | Print all 68030 registers (`D0–D7`, `A0–A7`, `PC`, `USP`, `SR` with decoded `T1/S/I/XNZVC` flags, `CACR`, `VBR`). |
+| `reg <name> <val>` | Modify a register before continuing or stepping (e.g., `reg d0 0x1234`, `reg pc 0x200004`, `reg sr 0x2000`). |
+| `dis [addr] [n]` | Disassemble `n` instructions starting at `[addr]` (defaults to current `PC`). |
+| `db [addr] [len]` | Hex + ASCII byte dump (defaults to current `PC`). |
+| `dl [addr] [len]` | 32-bit longword dump. |
+| `q` | Abort target execution cleanly and return to the main `030>` monitor prompt. |
+
+### Example Debugging Walkthrough
+
+```text
+030> bp 0x200006
+Breakpoint #0 set at 0x00200006 (orig=0x13C0)
+030> go 0x200000
+
+*** BREAKPOINT hit at PC=00200006 ***
+  D0: 00000055  D1: 00000000  D2: 00000000  D3: 00000000
+  D4: 00000000  D5: 00000000  D6: 00000000  D7: 00000000
+  A0: 00000000  A1: 00000000  A2: 00000000  A3: 00000000
+  A4: 00000000  A5: 00000000  A6: 00000000  A7: 0007FFFC
+  PC: 00200006  USP: 0007F000  SR: 2000 [..S.0.....]
+  CACR: 00000000  VBR: 00000000
+  => 00200006: 13C0 00F0 0053         move.b    d0,PAR_OUT_A
+bp> reg d0 0xAA
+bp> s
+  => 0020000C: 60F2                   bra.s     $00200000
+bp> q
+```
 
 ---
 
-## 5. Complete Hands-On Walkthrough
+## 6. Memory Inspection, Bus Diagnostics & SD Card I/O
+
+### Safe Memory & Bus Commands
+
+| Command | Description |
+| :--- | :--- |
+| `rb` / `rw` / `rl <addr>` | Bus-error-safe byte / word / longword read |
+| `wb` / `ww` / `wl <addr> <val>` | Bus-error-safe byte / word / longword write |
+| `db` / `dw` / `dl <addr> [count]` | Formatted hex + ASCII dump (`XX` indicates `BERR` / unmapped address) |
+| `fill <start> <end> <val>` | Fill memory range with byte value |
+| `test <start> <end>` | Destructive RAM diagnostic (walking ones/zeros + address-in-address pattern) |
+| `scan [step]` | Probe address space (`0x00000000`–`0x00FFFFFF`) for bus-error boundaries |
+| `lb` / `lw` / `ll <addr>` | Tight read loop for oscilloscope probing (press any key to stop) |
+| `sb` / `sw` / `sl <addr> <val>` | Tight write loop for oscilloscope probing (press any key to stop) |
+| `bits <addr>` | Interactive bit-level toggle tool for hardware registers (`0`–`7` toggles bits live) |
+| `c` / `f` | Toggle or flush 68030 Instruction & Data caches (`CACR`) |
+
+### FAT32 SD Card Binary Transfer
+
+| Command | Description |
+| :--- | :--- |
+| `load <file> [addr]` | Load a binary file from the SD card into RAM (default `0x00028000`) |
+| `save <file> <start> <end\|+len>` | Write a RAM region (`start..end` inclusive, or `+byte_count`) to the SD card |
 
 ```text
-030> sym PAR
---- rosco_m68k Hardware & Firmware Symbols ---
-  0x00F00051  PAR_IN_A        PLD2 Port A In  (74HCT541 #1 Switches)
-  0x00F00053  PAR_OUT_A       PLD2 Port A Out (74HCT574 #1 LEDs)
-  0x00F00055  PAR_IN_B        PLD2 Port B In  (74HCT541 #2)
-  0x00F00057  PAR_OUT_B       PLD2 Port B Out (74HCT574 #2)
-
-030> asm 0x200000
-Interactive 68000/68030 Assembler (blank line or '.' to exit):
-0x00200000 > move.b #0x55, PAR_OUT_A
-  13FC 0055 00F0 0053
-0x00200008 > moveq #0x42, d0
-  7042
-0x0020000A > trap #12
-  4E4E
-0x0020000C > rts
-  4E75
-0x0020000E > .
-
-030> bp 0x200008
-Breakpoint #0 set at 0x00200008 (saved 0x7042)
-
-030> go 0x200000
-Executing at 0x00200000...
-
-*** BREAKPOINT HIT at 0x00200008 ***
-  D0: 00000000  D4: AD5E9D07  A0: 00200000  A4: 0000A258
-  ...
-  PC: 00200008  USP: DEB60D41  SR: 2000 [T=0 S=1 I=0 -----]
-\$00200008:7042                                moveq     #\$42,d0
-Paused. Commands: c(ont) | s(tep) | reg | dis | db/dl | bp/bc | q(uit)
-bp> s
-*** STEP at 0x0020000A ***
-  D0: 00000042  ...
-  PC: 0020000A  USP: DEB60D41  SR: A004 [T=1 S=1 I=0 --Z--]
-\$0020000A:4e4e                                trap      #\$e
-bp> reg d0 0x99
-Updated d0 = 0x00000099
-bp> c
-Returned to monitor.
-030>
+030> save routine.bin 0x200000 +0x10
+Saved 16 bytes (0x00200000..0x0020000F) to routine.bin
 ```
+
+---
+
+## 7. Expansion Board & Multi-Bus Hardware Commands
+
+`memmon` includes built-in drivers (`rosco_hw/`) with automatic clock calibration (`rdelay_calibrate()` supporting both **8 MHz** and **16 MHz** oscillators) and shared 24C32 EEPROM logging (`rosco_log.h`):
+
+| Command | Hardware Tested | Description |
+| :--- | :--- | :--- |
+| `i2cscan` | PLD #1 I2C Bus (`0x00F00043`) | Scans 7-bit I2C addresses (`0x68` DS1307 RTC, `0x50` 24C32 EEPROM) |
+| `rtc [YY MM DD WD HH MM SS]` | DS1307 RTC (`0x68`) | Read current date/time or set RTC registers |
+| `ee24 <addr> [val]` | 24C32 EEPROM (`0x50`) | Read or write individual bytes in the 4 KB EEPROM |
+| `owid` | DS18B20 1-Wire (`Pin 23`) | Read and CRC-verify the 64-bit DS18B20 laser-etched ROM ID |
+| `temp` | DS18B20 1-Wire (`Pin 23`) | Trigger temperature conversion and print reading in `°C` |
+| `partest` | 74HCT541 / 74HCT574 (`0x00F00051`–`0x57`) | Mirror Port A/B switches to LEDs live |
+| `irqtest` | DS1307 SQW → `IRQ2` (`JP3 Pin 28`) | Enable 1 Hz square wave and count Level 2 interrupts |
+| `logger` | All 4 Expansion Buses | Full interactive data logger sharing the `rosco_log` EEPROM format (`0x0000` header + 408 × 10-byte slots) with standalone `exptest` |

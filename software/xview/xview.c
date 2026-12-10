@@ -30,9 +30,9 @@ static bool has_raw_extension(const char *name) {
     size_t len = strlen(name);
     if (len < 5) return false;
     return (name[len - 4] == '.' &&
-            toupper((unsigned char)name[len - 3]) == 'R' &&
-            toupper((unsigned char)name[len - 2]) == 'A' &&
-            toupper((unsigned char)name[len - 1]) == 'W');
+            toupper((unsigned char)name[len - 3]) == 'X' &&
+            toupper((unsigned char)name[len - 2]) == 'R' &&
+            toupper((unsigned char)name[len - 1]) == 'A');
 }
 
 static int scan_raw_files(void) {
@@ -195,7 +195,7 @@ int kmain(void) {
     int file_count = scan_raw_files();
 
     if (file_count == 0) {
-        printf("No .RAW files found in root directory.\r\nPress any key to exit...\r\n");
+        printf("No .XRA files found in root directory.\r\nPress any key to exit...\r\n");
         mcReadchar();
         _WARM_BOOT();
         return 0;

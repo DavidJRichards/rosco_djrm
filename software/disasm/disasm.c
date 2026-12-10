@@ -87,8 +87,11 @@ typedef struct {
     const char  *name;
 } RoscoSymbol;
 
+/* Must remain sorted in strictly ascending order of `addr` for binary search */
 static const RoscoSymbol roscoSymbols[] = {
-    // 680x0 CPU Exception Vectors ($0000 - $00BF)
+    // -------------------------------------------------------------------------
+    // 1. 680x0 CPU Exception Vectors ($00000000 - $000000BF)
+    // -------------------------------------------------------------------------
     { 0x00000000, "VEC_RESET_SSP" },
     { 0x00000004, "VEC_RESET_PC" },
     { 0x00000008, "VEC_BUS_ERROR" },
@@ -101,6 +104,8 @@ static const RoscoSymbol roscoSymbols[] = {
     { 0x00000024, "VEC_TRACE" },
     { 0x00000028, "VEC_LINE_A" },
     { 0x0000002C, "VEC_LINE_F" },
+    { 0x00000034, "VEC_COPROC_PROTO" },
+    { 0x00000038, "VEC_FORMAT_ERR" },
     { 0x0000003C, "VEC_UNINIT_INT" },
     { 0x00000060, "VEC_SPURIOUS_INT" },
     { 0x00000064, "VEC_LEVEL1_INT" },
@@ -111,11 +116,25 @@ static const RoscoSymbol roscoSymbols[] = {
     { 0x00000078, "VEC_LEVEL6_INT" },
     { 0x0000007C, "VEC_LEVEL7_NMI" },
     { 0x00000080, "VEC_TRAP0" },
-    { 0x000000B4, "VEC_TRAP13" },
-    { 0x000000B8, "VEC_TRAP14_SYS" },
+    { 0x00000084, "VEC_TRAP1_GEMDOS" },
+    { 0x00000088, "VEC_TRAP2_AES_VDI" },
+    { 0x0000008C, "VEC_TRAP3" },
+    { 0x00000090, "VEC_TRAP4" },
+    { 0x00000094, "VEC_TRAP5" },
+    { 0x00000098, "VEC_TRAP6" },
+    { 0x0000009C, "VEC_TRAP7" },
+    { 0x000000A0, "VEC_TRAP8" },
+    { 0x000000A4, "VEC_TRAP9" },
+    { 0x000000A8, "VEC_TRAP10" },
+    { 0x000000AC, "VEC_TRAP11" },
+    { 0x000000B0, "VEC_TRAP12" },
+    { 0x000000B4, "VEC_TRAP13_BIOS" },
+    { 0x000000B8, "VEC_TRAP14_XBIOS" },
     { 0x000000BC, "VEC_TRAP15_E68K" },
 
-    // rosco_m68k System Data Block (SDB) ($0400 - $043F)
+    // -------------------------------------------------------------------------
+    // 2. rosco_m68k System Data Block (SDB) ($00000400 - $0000043F)
+    // -------------------------------------------------------------------------
     { 0x00000400, "SDB_MAGIC" },
     { 0x00000404, "SDB_STATUS" },
     { 0x00000408, "SDB_RSRVD_408" },
@@ -126,7 +145,9 @@ static const RoscoSymbol roscoSymbols[] = {
     { 0x0000041C, "SDB_CPU_INFO" },
     { 0x00000420, "SDB_FW_VERSION" },
 
-    // rosco_m68k Extension Function Pointers (EFP) ($0440 - $04BF)
+    // -------------------------------------------------------------------------
+    // 3. rosco_m68k Extension Function Pointers (EFP) ($00000440 - $0000049F)
+    // -------------------------------------------------------------------------
     { 0x00000440, "EFP_PRINT" },
     { 0x00000444, "EFP_PRINTLN" },
     { 0x00000448, "EFP_PRINTCHAR" },
@@ -149,7 +170,12 @@ static const RoscoSymbol roscoSymbols[] = {
     { 0x0000048C, "EFP_KBD_READ" },
     { 0x00000490, "EFP_PROG_EXIT" },
 
-    // XR68C681 DUART Registers (Classic v2 I/O base $F00001, odd bytes)
+    // -------------------------------------------------------------------------
+    // 4. rosco_m68k Classic v2 ROM & Onboard I/O ($00E00000 - $00F8001F)
+    // -------------------------------------------------------------------------
+    { 0x00E00000, "ROM_BASE" },
+    { 0x00E10000, "EMUTOS_ROM_BASE" },
+    { 0x00F00000, "IO_BASE" },
     { 0x00F00001, "DUART_MRA" },
     { 0x00F00003, "DUART_SRA_CSRA" },
     { 0x00F00005, "DUART_CRA" },
@@ -166,8 +192,8 @@ static const RoscoSymbol roscoSymbols[] = {
     { 0x00F0001B, "DUART_IP_OPCR" },
     { 0x00F0001D, "DUART_STARTCC_OPRSET" },
     { 0x00F0001F, "DUART_STOPCC_OPRRST" },
-    
-#if 0
+
+#if 1
     { 0x00F00043UL, "PLD1_SER_IO" },
     { 0x00F0004DUL, "PLD1_BTN_RD" },
     { 0x00F0004FUL, "PLD1_OW_RD"  },
@@ -176,6 +202,118 @@ static const RoscoSymbol roscoSymbols[] = {
     { 0x00F00055UL, "PAR_IN_B"    },
     { 0x00F00057UL, "PAR_OUT_B"   },
 #endif
+
+    // rosco_m68k Expansion I/O ($00F80000 - $00F8003F)
+    { 0x00F80000, "EXP_IO_BASE" },
+    { 0x00F80001, "EXP_DUART_MRA" },
+    { 0x00F80003, "EXP_DUART_SRA_CSRA" },
+    { 0x00F80005, "EXP_DUART_CRA" },
+    { 0x00F80007, "EXP_DUART_RBA_TBA" },
+    { 0x00F80009, "EXP_DUART_IPCR_ACR" },
+    { 0x00F8000B, "EXP_DUART_ISR_IMR" },
+    { 0x00F8000D, "EXP_DUART_CUR_CTUR" },
+    { 0x00F8000F, "EXP_DUART_CLR_CTLR" },
+    { 0x00F80011, "EXP_DUART_MRB" },
+    { 0x00F80013, "EXP_DUART_SRB_CSRB" },
+    { 0x00F80015, "EXP_DUART_CRB" },
+    { 0x00F80017, "EXP_DUART_RBB_TBB" },
+    { 0x00F80019, "EXP_DUART_IVR" },
+    { 0x00F8001B, "EXP_DUART_IP_OPCR" },
+    { 0x00F8001D, "EXP_DUART_STARTCC_OPRSET" },
+    { 0x00F8001F, "EXP_DUART_STOPCC_OPRRST" },
+
+    // -------------------------------------------------------------------------
+    // 5. Atari ST / EmuTOS Hardware Registers ($FFFF8000 - $FFFFFA3F)
+    //    (Sign-extended 32-bit addresses for both .w and .l access)
+    // -------------------------------------------------------------------------
+    // Memory Configuration & Video Shifter
+    { 0xFFFF8001, "ST_MEMCONF" },
+    { 0xFFFF8201, "ST_VBASEHI" },
+    { 0xFFFF8203, "ST_VBASEMID" },
+    { 0xFFFF8205, "ST_VCOUNTHI" },
+    { 0xFFFF8207, "ST_VCOUNTMID" },
+    { 0xFFFF8209, "ST_VCOUNTLOW" },
+    { 0xFFFF820A, "ST_SYNCMODE" },
+    { 0xFFFF820D, "ST_VBASELOW" },
+    { 0xFFFF8240, "ST_PALETTE0" },
+    { 0xFFFF8260, "ST_SHIFTMODE" },
+
+    // DMA / FDC / ACSI
+    { 0xFFFF8604, "ST_DMA_DATA" },
+    { 0xFFFF8606, "ST_DMA_STATUS" },
+    { 0xFFFF8609, "ST_DMA_ADDR_HI" },
+    { 0xFFFF860B, "ST_DMA_ADDR_MID" },
+    { 0xFFFF860D, "ST_DMA_ADDR_LO" },
+
+    // YM2149 PSG Sound Chip
+    { 0xFFFF8800, "ST_PSG_RD_SEL" },
+    { 0xFFFF8802, "ST_PSG_WR" },
+
+    // MC68901 MFP
+    { 0xFFFFFA01, "MFP_GPIP" },
+    { 0xFFFFFA03, "MFP_AER" },
+    { 0xFFFFFA05, "MFP_DDR" },
+    { 0xFFFFFA07, "MFP_IERA" },
+    { 0xFFFFFA09, "MFP_IERB" },
+    { 0xFFFFFA0B, "MFP_IPRA" },
+    { 0xFFFFFA0D, "MFP_IPRB" },
+    { 0xFFFFFA0F, "MFP_ISRA" },
+    { 0xFFFFFA11, "MFP_ISRB" },
+    { 0xFFFFFA13, "MFP_IMRA" },
+    { 0xFFFFFA15, "MFP_IMRB" },
+    { 0xFFFFFA17, "MFP_VR" },
+    { 0xFFFFFA19, "MFP_TACR" },
+    { 0xFFFFFA1B, "MFP_TBCR" },
+    { 0xFFFFFA1D, "MFP_TCDCR" },
+    { 0xFFFFFA1F, "MFP_TADR" },
+    { 0xFFFFFA21, "MFP_TBDR" },
+    { 0xFFFFFA23, "MFP_TCDR" },
+    { 0xFFFFFA25, "MFP_TDDR" },
+    { 0xFFFFFA27, "MFP_SCR" },
+    { 0xFFFFFA29, "MFP_UCR" },
+    { 0xFFFFFA2B, "MFP_RSR" },
+    { 0xFFFFFA2D, "MFP_TSR" },
+    { 0xFFFFFA2F, "MFP_UDR" },
+
+    // MC6850 ACIAs (Keyboard & MIDI)
+    { 0xFFFFFC00, "ACIA_KBD_CTRL" },
+    { 0xFFFFFC02, "ACIA_KBD_DATA" },
+    { 0xFFFFFC04, "ACIA_MIDI_CTRL" },
+    { 0xFFFFFC06, "ACIA_MIDI_DATA" },
+};
+
+static const char *Disass68kSymbolName(long addr, int size)
+{
+    (void)size;
+    uint32_t uaddr = (uint32_t)addr;
+    size_t low = 0;
+    size_t high = sizeof(roscoSymbols) / sizeof(roscoSymbols[0]);
+
+    const char *dbg_sym = lookup_rosco_addr(uaddr);
+    if (dbg_sym != NULL)
+        return dbg_sym;
+
+    while (low < high)
+    {
+        size_t mid = low + ((high - low) >> 1);
+        if (roscoSymbols[mid].addr == uaddr)
+            return roscoSymbols[mid].name;
+        if (roscoSymbols[mid].addr < uaddr)
+            low = mid + 1;
+        else
+            high = mid;
+    }
+    return NULL;
+}
+#if 0
+    { 0x00F00043UL, "PLD1_SER_IO" },
+    { 0x00F0004DUL, "PLD1_BTN_RD" },
+    { 0x00F0004FUL, "PLD1_OW_RD"  },
+    { 0x00F00051UL, "PAR_IN_A"    },
+    { 0x00F00053UL, "PAR_OUT_A"   },
+    { 0x00F00055UL, "PAR_IN_B"    },
+    { 0x00F00057UL, "PAR_OUT_B"   },
+//# endif
     
     // Base Memory Map Regions
     { 0x00E00000, "ROM_BASE" },
@@ -200,7 +338,7 @@ static const char *Disass68kSymbolName(long addr, int size)
     }
     return NULL;
 }
-
+#endif
 /* -------------------------------------------------------------------------
  * PASTE THE UNMODIFIED HELPER & OPCODE TABLE FUNCTIONS FROM YOUR SOURCE HERE:
  * - Disass68kRegname()
