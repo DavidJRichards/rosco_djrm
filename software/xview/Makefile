@@ -22,3 +22,24 @@ sd-upload: $(BINARY)
 
 term:
 	kermit -l $(SERIAL) -b $(BAUD) -c
+
+
+SD_NAME ?= $(shell echo $(PROGRAM).BIN | tr a-z A-Z)
+STAGING ?= 0x00080000
+SERIAL  ?= /dev/tty.usbserial-2130
+BAUD    ?= 115200
+
+sd: $(BINARY)
+	@SIZE=$$(wc -c < $(BINARY) | tr -d ' '); \
+	HEXSIZE=$$(printf '%X' $$SIZE); \
+	echo "Uploading $(BINARY) ($$SIZE / 0x$$HEXSIZE bytes) -> SD:/$(SD_NAME)..."; \
+	kermit -l $(SERIAL) -b $(BAUD) \
+		-C "output \13" \
+		-C "pause 1" \
+		-C "output rx $(STAGING)\13" \
+		-C "pause 1" \
+		-i -s $(BINARY); \
+	kermit -l $(SERIAL) -b $(BAUD) \
+		-C "output save $(SD_NAME) $(STAGING) +0x$$HEXSIZE\13" \
+		-C "pause 1" \
+		-C "quit"

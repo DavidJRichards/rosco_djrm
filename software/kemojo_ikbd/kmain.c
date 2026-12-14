@@ -142,8 +142,7 @@ static void apply_xosera_text_mode(char mode) {
     mcPrint("\033c");
 
     if (dense) {
-        xreg_setw(PA_TILE_CTRL, MAKE_TILE_CTRL(XR_TILE_ADDR + 0x0800, 0, 0, 8));
-        mcPrint("\033[2J\033[H");
+        mcPrint("\033)\033[2J\033[H"); /* Switch firmware to Font 1 (ST 8x8) -> 60 rows! */
     }
 }
 

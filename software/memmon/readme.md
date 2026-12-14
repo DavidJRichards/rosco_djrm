@@ -1,27 +1,49 @@
 # rosco_m68k Classic v2 (68030) Monitor & Expansion Suite
 
-An interactive 68000/68030 machine-code monitor, single-line assembler, source-level symbol disassembler, software/hardware debugger, and multi-bus data logger for the **rosco_m68k Classic v2 (68030)** with dual-PLD I/O and parallel expansion hardware.
+An interactive 68000/68030 machine-code monitor, single-line assembler, symbol-aware disassembler, software/hardware debugger, Xosera display mode switcher, E-Kermit receiver, and multi-bus data logger for the **rosco_m68k Classic v2 (68030)** with dual-PLD I/O and parallel expansion hardware.
 
 ## Features
 
 * **Interactive 68000/68030 Monitor (`memmon`):**
-  * Safe bus-error-protected memory reads/writes (`rb`/`rw`/`rl`, `wb`/`ww`/`wl`) and hex/ASCII dumps (`db`/`dw`/`dl`) where unmapped bus faults display as `XX` instead of crashing.
-  * Oscilloscope read/write loop generators (`lb`/`lw`/`ll`, `sb`/`sw`/`sl`), memory tester (`test`), bus scanner (`scan`), and interactive bit toggler (`bits`).
+  * Safe bus-error-protected memory reads/writes (`rb`/`rw`/`rl`, `wb`/`ww`/`wl`) and hex/ASCII dumps (`db`/`dw`/`dl`) where unmapped bus faults display as `XX` instead of halting.
+  * Oscilloscope read/write loop generators (`lb`/`lw`/`ll`, `sb`/`sw`/`sl`), destructive memory tester (`test`), bus scanner (`scan`), and interactive bit toggler (`bits`).
   * 68030 Instruction & Data cache control (`c` / `f`).
+* **Live Xosera Display Mode Switcher (`mode [1-4]`):**
+  * Switch dynamically between **`80×30`** (`640×480` 8×16), **`106×30`** (`848×480` 8×16), **`80×60`** (`640×480` 8×8), and **`106×60`** (`848×480` 8×8) text modes directly from `030>` (or via interactive menu when called with no argument), updating both Xosera hardware registers and firmware `xosera_ansiterm` row/column limits.
 * **Interactive Single-Line Assembler (`asm`):**
-  * Assembles 68000/68030 instructions directly into RAM at any address (`asm [addr]`) with live disassembly verification, automatic symbol resolution (`PAR_OUT_A`, `PLD1_SER_IO`, etc.), and branch displacement calculation.
-* **Symbol-Aware Disassembler (`dis` & `sym`):**
-  * Annotates hardware registers, dual-PLD ports, and firmware entry points inline during disassembly.
+  * Assembles 68000/68030 instructions directly into RAM at any address or symbol (`asm [addr|sym]`) with immediate disassembly verification, automatic symbol resolution (`PAR_OUT_A`, `PLD1_SER_IO`, etc.), branch displacement calculation, and automatic cache flush on exit.
+* **Unified Symbol Table (`symbols.h` / `symbols.c`):**
+  * Single sorted lookup table (`O(log N)` address search, case-insensitive name search) shared across `dis`, `asm`, `bp`, `db`/`dw`/`dl`, `go`, and `sym [filter]`.
 * **68030 Debugger (`bp`, `bc`, `reg`, `s`, `c`):**
-  * Software breakpoints via **`TRAP #12`** (avoiding firmware `TRAP #13` SD/SPI, `TRAP #14` EFP, and `TRAP #15` console vectors).
+  * Software breakpoints via **`TRAP #12`** (Vector 44, `0x000000B0`), preserving firmware `TRAP #13` (SD/SPI), `TRAP #14` (EFP), and `TRAP #15` (`libeasy68k` console I/O).
   * True 68030 hardware Trace-bit (`SR.T1`) single-stepping (`s`) and full register inspection/modification (`reg`).
-* **FAT32 SD Card Binary Loader & Saver (`load`, `save`):**
-  * Load flat binaries into RAM (`load <file> [addr]`) or dump any memory region back to the SD card (`save <file> <start> <end|+len>`).
+* **SD Card Storage & E-Kermit Serial Receiver (`load`, `save`, `rx`):**
+  * Load flat binaries from FAT32 SD card (`load <file> [addr]`), save any memory region to SD (`save <file> <start> <end|+len>`), and receive binary files over serial into RAM using Columbia **E-Kermit 1.6** (`rx [addr]`).
 * **VT100 Line Editor & Command History (`mon_readline`):**
   * Bounded serial input with `Left`/`Right` cursor editing, `Home`/`End` (`Ctrl+A`/`Ctrl+E`), `Ctrl+U` clear line, and an 8-command `Up`/`Down` history buffer.
-* **Multi-Bus Data Logger (`logger` & `exptest`):**
+* **Shared Multi-Bus Data Logger (`logger` & `exptest`):**
   * Auto-calibrates CPU delay loops (`rdelay_calibrate()`) for both **8 MHz** and **16 MHz** oscillators.
-  * Logs timestamped **DS18B20** temperatures, **DS1307** RTC timestamps, and **74HCT541** switch states to a **24C32** I2C EEPROM (408 records) with CSV export, push-button capture, switch-change triggers, and 1 Hz `IRQ2` periodic sampling.
+  * Shares a unified 24C32 I2C EEPROM log driver (`rosco_log.h` / `rosco_log.c`) across `memmon` (`logger`) and standalone `exptest`, persisting up to 408 timestamped **DS18B20** temperature, **DS1307** RTC, and **74HCT541** switch records plus the configured timer period across reboots and program switches.
+
+## Expansion Hardware Memory Map
+
+| Address | Symbol | Device / Function |
+| :--- | :--- | :--- |
+| `0x00F00043` | `PLD1_SER_IO` | Bit-banged I2C (`SDA`/`SCL`) & 1-Wire (`OW_DQ` Pin 23) output |
+| `0x00F0004D` | `PLD1_BTN_RD` | Debounced expansion push-button read (Pin 11) |
+| `0x00F0004F` | `PLD1_OW_RD` | 1-Wire (`OW_DQ`) & I2C input readback |
+| `0x00F00051` | `PAR_IN_A` | 74HCT541 8-bit DIP/toggle switch input port A |
+| `0x00F00053` | `PAR_OUT_A` | 74HCT574 8-bit LED latch output port A |
+| `0x00F00055` | `PAR_IN_B` | 74HCT541 8-bit input port B |
+| `0x00F00057` | `PAR_OUT_B` | 74HCT574 8-bit output port B |
+
+## Building & Uploading
+
+```bash
+cd software/memmon
+make clean && make
+make upload term
+```
 
 # memmon Debugger, Assembler & Logger Reference
 

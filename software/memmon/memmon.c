@@ -27,6 +27,8 @@
 #include "disasm.h"
 #include "partest.h"
 #include "logger.h"
+#include "kermit_rx.h"
+#include "vidmode.h"
 
 
 #define LINE_BUF_SIZE 256
@@ -375,14 +377,16 @@ static void print_help(void) {
     e68Println("  temp / owid            - Read DS18B20 temp / 64-bit ROM ID");
     e68Println("  irqtest [2|3|5|6]      - Test JP3 IRQ with DS1307 1Hz SQW");
     e68Println("  btnirq                 - Debounced button interrupt on IRQ3");
-    e68Println("  logger                 - Run multi-bus data logger (RTC/EEPROM/1-Wire/Parallel)");
+    e68Println("  logger                 - Run data logger (RTC/EEPROM/1-Wire/Parallel)");
     e68Println("  go [addr]              - Execute code (default 0x00E10000)");
     e68Println("  load <file> [addr]     - Load SD file to RAM (default 0x00028000)");
     e68Println("  save <file> <start> <end|+len> - Save memory region to SD card");
-    e68Println("  reg [reg] [val]        - View or set 68030 registers (d0-d7, a0-a7, pc, sr, etc.)");
+    e68Println("  rx [addr]              - Receive kermit file (defaults to RAM 0x00080000) ");
+    e68Println("  reg [reg] [val]        - View or set CPU regs (d0-d7, a0-a7, pc, sr, etc.)");
     e68Println("  bp [addr]              - Set or list TRAP #12 software breakpoints");
     e68Println("  bc [addr]              - Clear one or all breakpoints");
     e68Println("  sym [filter]           - List rosco_m68k hardware & firmware symbols");
+    e68Println("  mode [1 - 4]           - Select vide mode (defaults to  menu)");
     e68Println("  c / f / cls / q / ?    - Cache/Flush/Cls/Quit/Help\r\n");
 }
 
@@ -535,6 +539,10 @@ void kmain(void) {
 	    cmd_save(p + 4);
 	    continue;
 	}
+        if (strcmp(p, "rx") == 0) {
+            cmd_rx(p + 2);
+            continue;
+        }
 	if (strncmp(p, "dis", 3) == 0 && (*(p + 3) == '\0' || *(p + 3) == ' ')) {
 	    cmd_disasm(p + 3, &current_addr);
 	    continue;
@@ -549,6 +557,10 @@ void kmain(void) {
 	}
 	if (strcmp(p, "logger") == 0) {
     	    cmd_logger();
+	    continue;
+	}
+	if (strncmp(p, "mode", 4) == 0 && (p[4] == '\0' || p[4] == ' ' || p[4] == '\t')) {
+	    cmd_mode(p + 4);
 	    continue;
 	}
 	if (strncmp(p, "pldtest", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) { if (check_exp_board()) cmd_pldtest(); continue; }

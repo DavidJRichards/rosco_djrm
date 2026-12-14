@@ -52,7 +52,8 @@ static int scan_raw_files(void) {
     return count;
 }
 
-static void restore_text_console(uint16_t orig_width) {
+static void restore_text_console(uint16_t orig_width, uint16_t orig_tile_ctrl) {
+//static void restore_text_console(uint16_t orig_width) {
     xv_prep();
 
     xm_setbh(SYS_CTRL, 0x07);
@@ -92,10 +93,14 @@ static void restore_text_console(uint16_t orig_width) {
     while (mcCheckchar()) {
         mcReadchar();
     }
-    printf("\033c");
+	printf("\033c");
+	if ((orig_tile_ctrl & 0x000F) == 0x0007) {
+		printf("\033)\033[2J\033[H"); /* Restore 8x8 60-row firmware terminal state */
+	}
 }
 
-static void display_raw_file(const char *filename, uint16_t orig_width) {
+static void display_raw_file(const char *filename, uint16_t orig_width, uint16_t orig_tile_ctrl) {
+//static void display_raw_file(const char *filename, uint16_t orig_width) {
     xv_prep();
 
     char path_buf[MAX_NAME_LEN + 4];
@@ -178,8 +183,9 @@ static void display_raw_file(const char *filename, uint16_t orig_width) {
     xwait_vblank();
     xreg_setw(PA_GFX_CTRL, 0x0065);
 
-    mcReadchar();
-    restore_text_console(orig_width);
+    mcReadchar();    
+    restore_text_console(orig_width, orig_tile_ctrl);
+//    restore_text_console(orig_width);
 }
 
 int kmain(void) {
@@ -191,7 +197,8 @@ int kmain(void) {
         return 1;
     }
 
-    uint16_t orig_width = xosera_vid_width();
+	uint16_t orig_width     = xosera_vid_width();
+	uint16_t orig_tile_ctrl = xreg_getw(PA_TILE_CTRL);
     int file_count = scan_raw_files();
 
     if (file_count == 0) {
@@ -278,15 +285,16 @@ int kmain(void) {
             }
         }
 
-        if (choice >= 1 && choice <= file_count) {
-            display_raw_file(file_list[choice - 1], orig_width);
-        } else {
+	if (choice >= 1 && choice <= file_count) {
+	    display_raw_file(file_list[choice - 1], orig_width, orig_tile_ctrl);
+	}
+	else {
             printf("Invalid selection. Press any key...\r\n");
             mcReadchar();
         }
     }
 
-    restore_text_console(orig_width);
+    restore_text_console(orig_width, orig_tile_ctrl);
     _WARM_BOOT();
     return 0;
 }
