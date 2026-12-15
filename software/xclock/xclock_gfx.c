@@ -287,3 +287,44 @@ void gfx_present(void) {
     }
     xreg_setw(PA_GFX_CTRL, 0x0055);
 }
+
+static uint8_t bg_fb[GFX_W * GFX_H / 2] __attribute__((aligned(4)));
+
+void gfx_save_background(void) {
+    memcpy(bg_fb, fb, sizeof(fb));
+}
+
+void gfx_restore_rect(int x, int y, int w, int h) {
+    int x0 = (x < 0) ? 0 : (x & ~1);
+    int x1 = (x + w > GFX_W) ? GFX_W : ((x + w + 1) & ~1);
+    int y0 = (y < 0) ? 0 : y;
+    int y1 = (y + h > GFX_H) ? GFX_H : (y + h);
+    size_t row_bytes = (size_t)((x1 - x0) >> 1);
+
+    for (int py = y0; py < y1; py++) {
+        size_t off = (size_t)py * (GFX_W / 2) + (size_t)(x0 >> 1);
+        memcpy(&fb[off], &bg_fb[off], row_bytes);
+    }
+}
+
+void gfx_present_rect(int x, int y, int w, int h) {
+    int x0 = (x < 0) ? 0 : (x & ~3);           /* Align to 4-pixel (16-bit word) boundary */
+    int x1 = (x + w > GFX_W) ? GFX_W : ((x + w + 3) & ~3);
+    int y0 = (y < 0) ? 0 : y;
+    int y1 = (y + h > GFX_H) ? GFX_H : (y + h);
+    uint16_t words_per_row = (uint16_t)((x1 - x0) >> 2);
+
+    xv_prep();
+    xwait_not_vblank();
+    xwait_vblank();
+    xm_setw(WR_INCR, 0x0001);
+
+    for (int py = y0; py < y1; py++) {
+        uint16_t vram_addr = (uint16_t)(py * (GFX_W / 4) + (x0 >> 2));
+        xm_setw(WR_ADDR, vram_addr);
+        const uint16_t *wptr = (const uint16_t *)(const void *)&fb[py * (GFX_W / 2) + (x0 >> 1)];
+        for (uint16_t i = 0; i < words_per_row; i++) {
+            xm_setw(DATA, *wptr++);
+        }
+    }
+}

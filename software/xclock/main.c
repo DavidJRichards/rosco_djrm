@@ -130,6 +130,104 @@ static void draw_clock_frame(const ds1307_time_t *t, bool rtc_ok, bool irq_sync)
     gfx_draw_str_5x7(px + 16, 194, "PRESS Q QUIT", COL_SILVER, 0xFF, 1);
 }
 
+static void draw_static_dial(bool irq_sync) {
+    const int cx = 108;
+    const int cy = 120;
+    const int r  = 94;
+
+    gfx_clear(COL_NAVY);
+
+    /* Outer bezel & dial face */
+    gfx_fill_circle(cx, cy, r + 4, COL_SILVER);
+    gfx_fill_circle(cx, cy, r, COL_BLACK);
+    gfx_circle(cx, cy, r, COL_CYAN);
+    gfx_circle(cx, cy, r - 2, COL_TEAL);
+
+    /* 60 minute ticks and 12 bold hour markers */
+    for (int i = 0; i < 60; i++) {
+        int s = sin60[i];
+        int c = cos60_val(i);
+        int inner = (i % 5 == 0) ? (r - 12) : (r - 6);
+        int outer = r - 3;
+
+        int x0 = cx + (inner * s) / 256;
+        int y0 = cy - (inner * c) / 256;
+        int x1 = cx + (outer * s) / 256;
+        int y1 = cy - (outer * c) / 256;
+
+        if (i % 15 == 0) {
+            gfx_thick_line(x0, y0, x1, y1, COL_YELLOW);
+        } else if (i % 5 == 0) {
+            gfx_thick_line(x0, y0, x1, y1, COL_WHITE);
+        } else {
+            gfx_line(x0, y0, x1, y1, COL_GRAY);
+        }
+    }
+
+    /* Cardinal hour numerals */
+    gfx_draw_str_5x7(cx - 5,      cy - r + 16, "12", COL_YELLOW, 0xFF, 1);
+    gfx_draw_str_5x7(cx + r - 20, cy - 3,      "3",  COL_YELLOW, 0xFF, 1);
+    gfx_draw_str_5x7(cx - 2,      cy + r - 22, "6",  COL_YELLOW, 0xFF, 1);
+    gfx_draw_str_5x7(cx - r + 15, cy - 3,      "9",  COL_YELLOW, 0xFF, 1);
+
+    /* Right-hand digital panel frame & static labels */
+    const int px = 212;
+    gfx_fill_rect(px, 24, 100, 192, COL_BLACK);
+    gfx_draw_rect(px, 24, 100, 192, COL_CYAN);
+
+    gfx_draw_str_5x7(px + 14, 34, "ROSCO M68K", COL_YELLOW, 0xFF, 1);
+    gfx_draw_str_5x7(px + 14, 46, "DS1307 RTC", COL_SILVER, 0xFF, 1);
+    gfx_draw_str_5x7(px + 10, 152,
+                     irq_sync ? "SYNC: 1HZ IRQ2" : "SYNC: 100HZ",
+                     irq_sync ? COL_CYAN : COL_YELLOW, 0xFF, 1);
+    gfx_draw_str_5x7(px + 16, 194, "PRESS Q QUIT", COL_SILVER, 0xFF, 1);
+}
+
+static void draw_dynamic_hands(const ds1307_time_t *t, bool rtc_ok) {
+    const int cx = 108;
+    const int cy = 120;
+    const int px = 212;
+
+    /* Restore only the inner dial area (inside tick marks) and digital readout box */
+    gfx_restore_rect(cx - 82, cy - 82, 164, 164);
+    gfx_restore_rect(px + 2, 72, 96, 80);
+
+    int sec_idx  = t->seconds % 60;
+    int min_idx  = t->minutes % 60;
+    int hour_idx = ((t->hours % 12) * 5 + (t->minutes / 12)) % 60;
+
+    int hx = cx + (50 * sin60[hour_idx]) / 256;
+    int hy = cy - (50 * cos60_val(hour_idx)) / 256;
+    gfx_thick_line(cx, cy, hx, hy, COL_WHITE);
+
+    int mx = cx + (72 * sin60[min_idx]) / 256;
+    int my = cy - (72 * cos60_val(min_idx)) / 256;
+    gfx_thick_line(cx, cy, mx, my, COL_CYAN);
+
+    int sx  = cx + (78 * sin60[sec_idx]) / 256;
+    int sy  = cy - (78 * cos60_val(sec_idx)) / 256;
+    int stx = cx - (16 * sin60[sec_idx]) / 256;
+    int sty = cy + (16 * cos60_val(sec_idx)) / 256;
+    gfx_line(stx, sty, sx, sy, COL_RED);
+
+    gfx_fill_circle(cx, cy, 4, COL_YELLOW);
+    gfx_fill_circle(cx, cy, 2, COL_RED);
+
+    char time_buf[12];
+    snprintf(time_buf, sizeof(time_buf), "%02u:%02u:%02u",
+             (unsigned)t->hours, (unsigned)t->minutes, (unsigned)t->seconds);
+    gfx_draw_str_5x7(px + 4, 76, time_buf, COL_GREEN, 0xFF, 2);
+
+    char date_buf[16];
+    snprintf(date_buf, sizeof(date_buf), "20%02u-%02u-%02u",
+             (unsigned)t->year, (unsigned)t->month, (unsigned)t->day);
+    gfx_draw_str_5x7(px + 20, 106, date_buf, COL_WHITE, 0xFF, 1);
+
+    gfx_draw_str_5x7(px + 10, 138,
+                     rtc_ok ? "RTC : ONLINE" : "RTC : FALLBACK",
+                     rtc_ok ? COL_GREEN : COL_RED, 0xFF, 1);
+}
+
 void kmain(void) {
     rdelay_calibrate();
     ri2c_init();
@@ -141,7 +239,10 @@ void kmain(void) {
     ds1307_time_t now = { 26, 12, 15, 2, 16, 15 };
     bool rtc_ok = ds1307_get_time(&now);
 
-    draw_clock_frame(&now, rtc_ok, use_irq);
+//    draw_clock_frame(&now, rtc_ok, use_irq);
+    draw_static_dial(use_irq);
+    gfx_save_background();
+    draw_dynamic_hands(&now, rtc_ok);
     gfx_present();
 
     uint32_t last_tick = use_irq ? *RTC_IRQ_CNT_PTR : (*SYS_TICK_100HZ / 100UL);
@@ -167,8 +268,11 @@ void kmain(void) {
                     }
                 }
             }
-            draw_clock_frame(&now, rtc_ok, use_irq);
-            gfx_present();
+//            draw_clock_frame(&now, rtc_ok, use_irq);
+	    draw_dynamic_hands(&now, rtc_ok);
+            gfx_present_rect(26, 38, 164, 164);
+            gfx_present_rect(214, 72, 96, 80);
+//            gfx_present();
         }
     }
 

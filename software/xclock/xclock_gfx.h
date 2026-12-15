@@ -39,5 +39,8 @@ void gfx_draw_rect(int x, int y, int w, int h, uint8_t col);
 void gfx_draw_char_5x7(int x, int y, char ch, uint8_t fg, uint8_t bg, int scale);
 void gfx_draw_str_5x7(int x, int y, const char *s, uint8_t fg, uint8_t bg, int scale);
 void gfx_present(void);
+void gfx_save_background(void);
+void gfx_restore_rect(int x, int y, int w, int h);
+void gfx_present_rect(int x, int y, int w, int h);
 
 #endif
