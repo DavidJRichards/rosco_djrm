@@ -1,0 +1,1 @@
+../rosco_hw/boot_nvram.h

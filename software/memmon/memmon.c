@@ -29,6 +29,7 @@
 #include "logger.h"
 #include "kermit_rx.h"
 #include "vidmode.h"
+#include "boot_nvram.h"
 
 #define LINE_BUF_SIZE 256
 static char readline_buf[LINE_BUF_SIZE];
@@ -359,6 +360,82 @@ void cmd_disasm(char *args, uint32_t *last_addr) {
     *last_addr = addr;
 }
 
+static void cmd_bootcfg(char *args) {
+    boot_nvram_cfg_t cfg;
+    bool valid = boot_nvram_load(&cfg);
+    char *p = skip_spaces(args);
+
+    if (*p == '\0') {
+        e68Print("DS1307 Boot NVRAM : ");
+        e68Println(valid ? "VALID (0x08..0x1F)" : "UNINITIALIZED (using defaults)");
+        e68Print("  Video Mode      : [");
+        print_char(cfg.vid_mode);
+        e68Println("]  (0=Serial, 1=80x30, 2=106x30, 3=80x60, 4=106x60)");
+        e68Print("  Boot Target     : [");
+        print_char(cfg.boot_sel);
+        e68Println("]  (S=/SHELL.BIN, M=/MEMMON.BIN, C=Custom)");
+        e68Print("  Custom Binary   : ");
+        e68Println(cfg.custom_bin);
+        e68Print("  Remember Choice : ");
+        e68Println(cfg.auto_save ? "ON (auto-saves last pick)" : "OFF (locked default)");
+        e68Println("Usage: bootcfg mode <0-4> | boot <S|M|C> | file </NAME.BIN> | auto <0|1> | reset");
+        return;
+    }
+
+    if (strncmp(p, "mode", 4) == 0 && (p[4] == ' ' || p[4] == '\t')) {
+        char *v = skip_spaces(p + 4);
+        if (*v >= '0' && *v <= '4') {
+            cfg.vid_mode = *v;
+        } else {
+            e68Println("Error: mode must be 0..4");
+            return;
+        }
+    } else if (strncmp(p, "boot", 4) == 0 && (p[4] == ' ' || p[4] == '\t')) {
+        char *v = skip_spaces(p + 4);
+        char c = (char)((*v >= 'a' && *v <= 'z') ? (*v - 32) : *v);
+        if (c == 'S' || c == 'M' || c == 'C') {
+            cfg.boot_sel = c;
+        } else {
+            e68Println("Error: boot target must be S, M, or C");
+            return;
+        }
+    } else if (strncmp(p, "file", 4) == 0 && (p[4] == ' ' || p[4] == '\t')) {
+        char *v = skip_spaces(p + 4);
+        if (*v == '\0') {
+            e68Println("Error: specify filename (e.g. bootcfg file /EXPTEST.BIN)");
+            return;
+        }
+        int j = 0;
+        if (*v != '/') cfg.custom_bin[j++] = '/';
+        while (*v != '\0' && *v != ' ' && *v != '\t' && j < (int)BOOT_NV_CUSTOM_LEN - 1) {
+            char c = *v++;
+            if (c >= 'a' && c <= 'z') c = (char)(c - 32);
+            cfg.custom_bin[j++] = c;
+        }
+        cfg.custom_bin[j] = '\0';
+        cfg.boot_sel = 'C';
+    } else if (strncmp(p, "auto", 4) == 0 && (p[4] == ' ' || p[4] == '\t')) {
+        char *v = skip_spaces(p + 4);
+        if (*v == '0' || *v == '1') {
+            cfg.auto_save = (uint8_t)(*v - '0');
+        } else {
+            e68Println("Error: auto must be 0 or 1");
+            return;
+        }
+    } else if (strncmp(p, "reset", 5) == 0) {
+        boot_nvram_defaults(&cfg);
+    } else {
+        e68Println("Usage: bootcfg mode <0-4> | boot <S|M|C> | file </NAME.BIN> | auto <0|1> | reset");
+        return;
+    }
+
+    if (boot_nvram_save(&cfg)) {
+        e68Println("Saved boot settings to DS1307 NVRAM.");
+    } else {
+        e68Println("[ERR] DS1307 RTC not detected on I2C bus.");
+    }
+}
+
 static void print_help(void) {
     e68Println("\r\n--- rosco_m68k Pro (68030) Monitor ---");
     e68Println("  dis [addr] [lines]     - Disassemble 68000/68030 code");
@@ -392,6 +469,7 @@ static void print_help(void) {
     e68Println("  bc [addr]              - Clear one or all breakpoints");
     e68Println("  sym [filter]           - List rosco_m68k hardware & firmware symbols");
     e68Println("  mode [1 - 4]           - Select vide mode (defaults to  menu)");
+    e68Println("  bootcfg [subcmd]       View/set DS1307 boot NVRAM (mode|boot|file|auto|reset)");
     e68Println("  c / f / cls / q / ?    - Cache/Flush/Cls/Quit/Help\r\n");
 }
 
@@ -571,6 +649,10 @@ void kmain(void) {
 	if (strncmp(p, "mode", 4) == 0 && (p[4] == '\0' || p[4] == ' ' || p[4] == '\t')) {
 	    cmd_mode(p + 4);
 	    continue;
+	}
+        if (strncmp(p, "bootcfg", 7) == 0 && (p[7] == '\0' || p[7] == ' ' || p[7] == '\t')) {
+            cmd_bootcfg(p + 7);
+            continue;
 	}
 	if (strncmp(p, "pldtest", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) { if (check_exp_board()) cmd_pldtest(); continue; }
 	if (strncmp(p, "i2cscan", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) { if (check_exp_board()) cmd_i2cscan(); continue; }

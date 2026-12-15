@@ -5,6 +5,8 @@
 #include <sdfat.h>
 #include <fat_filelib.h>
 #include "xosera_m68k_api.h"
+#include "rosco_delay.h"
+#include "boot_nvram.h"
 
 extern uint8_t tsr_blob_start[];
 extern uint8_t tsr_blob_end[];
@@ -170,59 +172,100 @@ static void apply_xosera_text_mode(char mode) {
     }
 }
 
-static void select_xosera_mode_at_boot(void) {
+static void select_xosera_mode_at_boot(boot_nvram_cfg_t *cfg) {
+    char def_mode = cfg->vid_mode;
+    char def_str[2] = { def_mode, '\0' };
+
     mcPrintln("");
-    mcPrintln("Select Xosera Display Mode (auto-booting [2] in 2s):");
+    mcPrint("Select Xosera Display Mode (auto-booting [");
+    mcPrint(def_str);
+    mcPrintln("] in 2s):");
     mcPrintln("  [0] Serial only (skip Xosera init)");
     mcPrintln("  [1] 80x30  (640x480 4:3, 8x16 font)");
-    mcPrintln("  [2] 106x30 (848x480 Widescreen, 8x16 font) [DEFAULT]");
+    mcPrintln("  [2] 106x30 (848x480 Widescreen, 8x16 font)");
     mcPrintln("  [3] 80x60  (640x480 4:3, 8x8 compact font)");
     mcPrintln("  [4] 106x60 (848x480 Widescreen, 8x8 compact font)");
     mcPrint("Choice [0-4]: ");
 
-    char choice = '2';
+    char choice = def_mode;
+    bool changed = false;
 
     for (int i = 0; i < 200; i++) {
         if (mcCheckchar()) {
             char c = mcReadchar();
             if (c >= '0' && c <= '4') {
                 choice = c;
+                changed = (choice != def_mode);
                 char echo[2] = { c, '\0' };
                 mcPrintln(echo);
                 break;
             } else if (c == '\r' || c == '\n') {
-                mcPrintln("2");
+                mcPrintln(def_str);
                 break;
             }
         }
-        mcBusywait(10000); // 10 ms
+        mcBusywait(10000);
+    }
+
+    if (changed && cfg->auto_save) {
+        cfg->vid_mode = choice;
+        (void)boot_nvram_save(cfg);
     }
 
     apply_xosera_text_mode(choice);
 }
 
-static const char *select_boot_program(void) {
+static const char *select_boot_program(boot_nvram_cfg_t *cfg) {
+    char def_sel = cfg->boot_sel;
+    char def_str[2] = { def_sel, '\0' };
+
     mcPrintln("");
-    mcPrintln("Select Boot Program (auto-booting [S] in 2s):");
-    mcPrintln("  [S] Shell  (/SHELL.BIN)  [DEFAULT]");
+    mcPrint("Select Boot Program (auto-booting [");
+    mcPrint(def_str);
+    mcPrintln("] in 2s):");
+    mcPrintln("  [S] Shell  (/SHELL.BIN)");
     mcPrintln("  [M] Memmon (/MEMMON.BIN)");
-    mcPrint("Choice [S/M]: ");
+    mcPrint("  [C] Custom (");
+    mcPrint(cfg->custom_bin);
+    mcPrintln(")");
+    mcPrint("Choice [S/M/C]: ");
+
+    char sel = def_sel;
+    bool changed = false;
 
     for (int i = 0; i < 200; i++) {
         if (mcCheckchar()) {
             char c = mcReadchar();
             if (c == 'm' || c == 'M') {
+                sel = 'M';
+                changed = (sel != def_sel);
                 mcPrintln("M");
-                return "/MEMMON.BIN";
-            } else if (c == 's' || c == 'S' || c == '\r' || c == '\n') {
+                break;
+            } else if (c == 'c' || c == 'C') {
+                sel = 'C';
+                changed = (sel != def_sel);
+                mcPrintln("C");
+                break;
+            } else if (c == 's' || c == 'S') {
+                sel = 'S';
+                changed = (sel != def_sel);
                 mcPrintln("S");
-                return "/SHELL.BIN";
+                break;
+            } else if (c == '\r' || c == '\n') {
+                mcPrintln(def_str);
+                break;
             }
         }
-        mcBusywait(10000); // 10 ms
+        mcBusywait(10000);
     }
 
-    mcPrintln("S");
+    if (changed && cfg->auto_save) {
+        cfg->boot_sel = sel;
+        (void)boot_nvram_save(cfg);
+    }
+
+    if (sel == 'M') return "/MEMMON.BIN";
+    if (sel == 'C' && cfg->custom_bin[0] != '\0') return cfg->custom_bin;
     return "/SHELL.BIN";
 }
 
@@ -237,6 +280,7 @@ void kmain(void) {
     uint32_t ram_top   = detect_ram_top();
     uint32_t tsr_base  = ram_top - STACK_GUARD_SZ - TSR_RESERVE_SZ;
 
+    rdelay_calibrate();
     /* Check if already installed */
     uint32_t check_base = cur_recv - (uint32_t)(tsr_efp_recvchar - tsr_blob_start);
     bool already_installed = false;
@@ -300,8 +344,13 @@ void kmain(void) {
         mcPrintln("");
     }
 
-    select_xosera_mode_at_boot();
+    boot_nvram_cfg_t boot_cfg;
+    if (boot_nvram_load(&boot_cfg)) {
+        mcPrintln("Loaded boot defaults from DS1307 NVRAM.");
+    }
 
-    const char *boot_path = select_boot_program();
+    select_xosera_mode_at_boot(&boot_cfg);
+
+    const char *boot_path = select_boot_program(&boot_cfg);
     chain_load_binary(tsr_base, boot_path);
 }

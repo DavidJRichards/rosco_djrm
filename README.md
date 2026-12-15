@@ -17,6 +17,8 @@ Some handy machine code monitor type tools
 
 [memmon](software/memmon/memmon.md)
 
+[debug](software/memmon/debug.md)
+
 ## exptest
 
 A simple utilit using the features of the expansion, logs time and temperature to eeprom.

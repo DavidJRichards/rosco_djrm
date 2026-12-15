@@ -1,6 +1,6 @@
 CPU=68000
 PROGRAM=kemojo_ikbd
-SOURCES=kmain.c ikbd_tsr_resident.S
+SOURCES=kmain.c ikbd_tsr_resident.S boot_nvram.c rosco_i2c.c rosco_delay.c
 EXTRA_LIBS=-lsdfat
 EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
 

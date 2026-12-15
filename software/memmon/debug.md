@@ -170,3 +170,25 @@ Saved 16 bytes (0x00200000..0x0020000F) to routine.bin
 | `partest` | 74HCT541 / 74HCT574 (`0x00F00051`–`0x57`) | Mirror Port A/B switches to LEDs live |
 | `irqtest` | DS1307 SQW → `IRQ2` (`JP3 Pin 28`) | Enable 1 Hz square wave and count Level 2 interrupts |
 | `logger` | All 4 Expansion Buses | Full interactive data logger sharing the `rosco_log` EEPROM format (`0x0000` header + 408 × 10-byte slots) with standalone `exptest` |
+
+
+## Boot Configuration, Display Modes & Serial Transfers
+
+### Persistent Boot Defaults (`bootcfg`)
+Inspect or update the DS1307 battery-backed NVRAM (`0x08`–`0x1F`) used by `kemojo_ikbd` at power-up:
+* `bootcfg` — Show current saved video mode, boot target, custom filename, and auto-remember flag.
+* `bootcfg mode <0-4>` — Set default Xosera display mode (`0`=Serial only, `1`=80×30, `2`=106×30, `3`=80×60, `4`=106×60).
+* `bootcfg boot <S|M|C>` — Set default boot program (`S`=`/SHELL.BIN`, `M`=`/MEMMON.BIN`, `C`=Custom file).
+* `bootcfg file </NAME.BIN>` — Set custom binary path and switch boot target to `C`.
+* `bootcfg auto <0|1>` — Toggle whether interactive selections during the 2-second boot menu overwrite saved defaults.
+* `bootcfg reset` — Restore factory defaults (`mode 2`, `boot S`, `auto 1`, `/EXPTEST.BIN`).
+
+### Live Xosera Mode Switching (`mode [1-4]`)
+* `mode` — Opens interactive display mode selector (`1`–`4`).
+* `mode 1` / `2` / `3` / `4` — Switches immediately between `640×480` / `848×480` and `8×16` (30-row) / `8×8` (60-row) text modes while syncing firmware `xosera_ansiterm` dimensions.
+
+### E-Kermit Binary Transfers & Execution (`rx`, `rxs`, `go`)
+* `rx [addr]` — Receive binary via E-Kermit 1.6 into RAM (default `0x00080000`) and update the default `go` address.
+* `rxs [addr]` — Receive binary via E-Kermit 1.6 into RAM and automatically save to the FAT32 SD card using the transmitted filename.
+* `go [addr]` — Execute code at `addr` (defaults to the last `load`/`rx`/`rxs` address, or `0x00028000`) with odd-address and bus-error checks.
+* Host transfer helper (`tools/send_serial_cmd.py`): Opens `/dev/cu.usbserial-*` at `115200` baud on a single descriptor with `5 ms` character pacing before launching `kermit -i -s <file>.bin`.
