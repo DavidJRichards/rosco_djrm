@@ -14,12 +14,8 @@
 #include "rosco_log.h"
 #include "logger.h"
 
-#define DUART_OPR_SET   ((volatile uint8_t *)0x00F0001D)
-#define DUART_OPR_CLR   ((volatile uint8_t *)0x00F0001F)
-#define RED_LED_MASK    0x08
-
-#define RED_LED_ON()    (*DUART_OPR_SET = RED_LED_MASK)
-#define RED_LED_OFF()   (*DUART_OPR_CLR = RED_LED_MASK)
+#define RTC_IRQ_CNT_PTR ((volatile uint32_t *)0x000003F4UL)
+#define SYS_TICK_100HZ  ((volatile uint32_t *)0x0000040CUL)
 
 static void log_str(const char *s) {
     while (*s) print_char(*s++);
@@ -80,9 +76,9 @@ static bool log_sample(uint16_t *count, uint8_t trig, bool count_mode) {
         temp_tenths, rpar_read_a(), trig
     };
 
-    RED_LED_OFF();
+//    RED_LED_OFF();
     bool ok = rlog_append(count, &rec);
-    RED_LED_ON();
+//    RED_LED_ON();
     update_leds(*count, count_mode);
 
     if (!ok) {
@@ -152,6 +148,17 @@ static void dump_records(uint16_t count, bool csv_mode) {
     if (csv_mode) e68Println("--- END CSV ---");
 }
 
+static bool tsr_rtc_active(void) {
+    uint32_t c0 = *RTC_IRQ_CNT_PTR;
+    uint32_t t0 = *SYS_TICK_100HZ;
+    while ((uint32_t)(*SYS_TICK_100HZ - t0) < 115UL) {
+        if (*RTC_IRQ_CNT_PTR != c0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void cmd_logger(void) {
     static const uint16_t presets[] = { 2, 5, 10, 30, 60, 300 };
     uint8_t preset_idx = 2;
@@ -163,8 +170,6 @@ void cmd_logger(void) {
     rpar_init();
     ri2c_init();
     ds1307_set_sqw(true);
-    rio_irq2_enable();
-    rio_irq2_rearm();
 
     uint8_t sw_prev = rpar_read_a();
     update_leds(0, led_count_mode);
@@ -188,6 +193,11 @@ void cmd_logger(void) {
     print_hex8(sw_prev);
     e68Println("");
 
+    bool use_tsr_rtc = tsr_rtc_active();
+    e68Println(use_tsr_rtc
+               ? "RTC Timer Source  : Resident 1Hz IRQ2 Counter (0x000003F4)"
+               : "RTC Timer Source  : 100Hz System Tick Fallback (0x0000040C)");
+
     log_str("24C32 EEPROM Log  : ");
     print_dec_u16(record_count);
     log_str(" / 408 slots | Period: ");
@@ -196,11 +206,9 @@ void cmd_logger(void) {
     e68Println("Keys: [m] Manual  [+] +5s  [-] -5s  [p] Preset  [l] LED mode");
     e68Println("      [s] SW trigger  [d] Dump  [e] CSV  [c] Clear  [q] Quit");
 
-    RED_LED_ON();
     (void)log_sample(&record_count, RLOG_TRIG_BOOT, led_count_mode);
 
-    rio_irq2_rearm();
-    uint32_t last_irq2 = rio_irq2_count();
+    uint32_t last_sec = use_tsr_rtc ? *RTC_IRQ_CNT_PTR : (*SYS_TICK_100HZ / 100UL);
     uint32_t sec_accum = 0;
     bool prev_btn = rio_button_pressed();
 
@@ -208,10 +216,10 @@ void cmd_logger(void) {
         if (mcCheckchar()) {
             char ch = (char)mcReadchar();
             if (ch == 'q' || ch == 'Q') {
-                rio_irq2_disable();
-                RED_LED_OFF();
                 e68Println("Exiting logger -> returning to 030> monitor.");
                 return;
+//            }
+
             } else if (ch == 'm' || ch == 'M' || ch == ' ') {
                 (void)log_sample(&record_count, RLOG_TRIG_MANUAL, led_count_mode);
             } else if (ch == '+') {
@@ -267,13 +275,11 @@ void cmd_logger(void) {
         }
         prev_btn = btn_now;
 
-        rio_irq2_rearm();
-        uint32_t cur_irq2 = rio_irq2_count();
-        if (cur_irq2 != last_irq2) {
-            rdelay_ms(550);
-            rio_irq2_rearm();
-            last_irq2 = rio_irq2_count();
-            sec_accum++;
+        uint32_t cur_sec = use_tsr_rtc ? *RTC_IRQ_CNT_PTR : (*SYS_TICK_100HZ / 100UL);
+        if (cur_sec != last_sec) {
+            uint32_t delta = cur_sec - last_sec;
+            last_sec = cur_sec;
+            sec_accum += delta;
             if (sec_accum >= period_sec) {
                 sec_accum = 0;
                 (void)log_sample(&record_count, RLOG_TRIG_TIMER, led_count_mode);

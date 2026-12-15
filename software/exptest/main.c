@@ -10,14 +10,22 @@
 #include "rosco_parallel.h"
 #include "rosco_log.h"
 
-#define DUART_OPR_SET   ((volatile uint8_t *)0x00F0001D)
-#define DUART_OPR_CLR   ((volatile uint8_t *)0x00F0001F)
-#define RED_LED_MASK    0x08
-#define RED_LED_ON()    (*DUART_OPR_SET = RED_LED_MASK)
-#define RED_LED_OFF()   (*DUART_OPR_CLR = RED_LED_MASK)
+#define RTC_IRQ_CNT_PTR ((volatile uint32_t *)0x000003F4UL)
+#define SYS_TICK_100HZ  ((volatile uint32_t *)0x0000040CUL)
 
 #define ROM_BUF_LEN     8
 #define NUM_PRESETS     6
+
+static bool tsr_rtc_active(void) {
+    uint32_t c0 = *RTC_IRQ_CNT_PTR;
+    uint32_t t0 = *SYS_TICK_100HZ;
+    while ((uint32_t)(*SYS_TICK_100HZ - t0) < 115UL) {
+        if (*RTC_IRQ_CNT_PTR != c0) {
+            return true;
+        }
+    }
+    return false;
+}
 
 static void delay_ms(uint32_t ms) {
     rdelay_ms(ms);
@@ -46,7 +54,6 @@ static bool log_sample_to_eeprom(uint16_t *count, uint8_t trig_code, bool mirror
         temp_tenths, rpar_read_a(), trig_code
     };
 
-    RED_LED_OFF();
     rpar_write_a((uint8_t)~rpar_get_shadow_a());
 
     uint16_t slot = (uint16_t)(*count % RLOG_MAX_RECS);
@@ -54,7 +61,6 @@ static bool log_sample_to_eeprom(uint16_t *count, uint8_t trig_code, bool mirror
     bool ok = rlog_append(count, &rec);
 
     delay_ms(40);
-    RED_LED_ON();
     update_parallel_leds(mirror_switches, *count);
 
     if (!ok) {
@@ -124,7 +130,8 @@ void kmain(void) {
     rdelay_calibrate();
     
     rdelay_ms(500);
-    RED_LED_ON();
+
+    *(volatile uint8_t *)0x00F0001BUL = 0x00; /* Configure OP3 (Red LED) as GPIO output */
 
     uint8_t rom[ROM_BUF_LEN];
     int16_t temp_tenths = 0;
@@ -181,14 +188,22 @@ void kmain(void) {
     if (!ds1307_set_sqw(true)) {
         printf("[WARN] DS1307 SQW enable failed\r\n");
     }
-    rio_irq2_enable();
+    if (!ds1307_set_sqw(true)) {
+        printf("[WARN] DS1307 SQW enable failed\r\n");
+    }
+
+    bool use_tsr_rtc = tsr_rtc_active();
+    printf("RTC Timer Source  : %s\r\n",
+           use_tsr_rtc ? "Resident 1Hz IRQ2 Counter (0x000003F4)"
+                       : "100Hz System Tick Fallback (0x0000040C)");
 
     bool mirror_switches = true;
     bool log_on_switch   = false;
     uint8_t last_sw      = sw_init;
+    bool prev_btn        = rio_button_pressed();
 
     printf("\r\nControls:\r\n");
-    printf("  - Auto-logs every %u seconds via DS1307 1Hz IRQ2\r\n", period_s);
+    printf("  - Auto-logs every %u seconds\r\n", period_s);
     printf("  - Press Board Button (Pin 11) for immediate sample\r\n");
     printf("  - Keys: [+] +5s  [-] -5s  [p] Preset (2/5/10/30/60/300s)\r\n");
     printf("          [l] LED mode (Switch Mirror / Record Count)\r\n");
@@ -200,12 +215,10 @@ void kmain(void) {
     const uint16_t presets[NUM_PRESETS] = { 2, 5, 10, 30, 60, 300 };
     uint8_t preset_idx = 2;
 
-    uint32_t last_irq = rio_irq2_count();
+    uint32_t last_sec = use_tsr_rtc ? *RTC_IRQ_CNT_PTR : (*SYS_TICK_100HZ / 100UL);
     uint32_t sec_accum = 0;
 
     while (true) {
-        rio_irq2_rearm();
-
         uint8_t cur_sw = rpar_read_a();
         if (cur_sw != last_sw) {
             last_sw = cur_sw;
@@ -215,30 +228,25 @@ void kmain(void) {
             }
         }
 
-        uint32_t cur_irq = rio_irq2_count();
-        if (cur_irq != last_irq) {
-            bool logged = false;
+        bool btn_now = rio_button_pressed();
+        if (btn_now && !prev_btn) {
+            delay_ms(30);
             if (rio_button_pressed()) {
-                logged = log_sample_to_eeprom(&record_count, RLOG_TRIG_BUTTON, mirror_switches);
-                delay_ms(40);
-                while (rio_button_pressed() && !mcCheckchar()) {
-                    delay_ms(10);
-                }
-                delay_ms(40);
+                (void)log_sample_to_eeprom(&record_count, RLOG_TRIG_BUTTON, mirror_switches);
                 sec_accum = 0;
-            } else {
-                sec_accum++;
-                if (sec_accum >= period_s) {
-                    sec_accum = 0;
-                    logged = log_sample_to_eeprom(&record_count, RLOG_TRIG_TIMER, mirror_switches);
-                }
             }
+        }
+        prev_btn = btn_now;
 
-            if (!logged) {
-                delay_ms(450); /* Hold off until 1Hz SQW low half-cycle finishes */
+        uint32_t cur_sec = use_tsr_rtc ? *RTC_IRQ_CNT_PTR : (*SYS_TICK_100HZ / 100UL);
+        if (cur_sec != last_sec) {
+            uint32_t delta = cur_sec - last_sec;
+            last_sec = cur_sec;
+            sec_accum += delta;
+            if (sec_accum >= period_s) {
+                sec_accum = 0;
+                (void)log_sample_to_eeprom(&record_count, RLOG_TRIG_TIMER, mirror_switches);
             }
-            rio_irq2_rearm();
-            last_irq = rio_irq2_count();
         }
 
         if (mcCheckchar()) {
@@ -286,6 +294,5 @@ void kmain(void) {
     rio_irq2_disable();
     (void)ds1307_set_sqw(false);
     rpar_write_a(0x00);
-    RED_LED_ON();
     printf("\r\nLogger stopped cleanly & SQW parked high.\r\n");
 }

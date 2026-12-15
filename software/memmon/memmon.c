@@ -30,9 +30,11 @@
 #include "kermit_rx.h"
 #include "vidmode.h"
 
-
 #define LINE_BUF_SIZE 256
 static char readline_buf[LINE_BUF_SIZE];
+
+uint32_t last_load_addr = 0x00028000UL; /* Default _LOAD_ADDRESS */
+uint32_t last_load_len  = 0;
 
 static void cmd_peek(char width, char *args) {
     uint32_t addr;
@@ -291,12 +293,14 @@ static void cmd_scan(char *args) {
 }
 
 static void cmd_go(char *args) {
-    uint32_t addr = 0x00E10000UL; /* Default execution address */
+    uint32_t addr = last_load_addr; /* Default: last loaded/staged address (or 0x00028000) */
     char *trimmed = skip_spaces(args);
 
     if (*trimmed != '\0') {
         if (!parse_hex(&trimmed, &addr)) {
-            e68Println("Usage: go [hex_addr]  (default 0x00E10000)");
+            e68Print("Usage: go [hex_addr]  (default 0x");
+            print_hex32(last_load_addr);
+            e68Println(")");
             return;
         }
     }
@@ -378,10 +382,11 @@ static void print_help(void) {
     e68Println("  irqtest [2|3|5|6]      - Test JP3 IRQ with DS1307 1Hz SQW");
     e68Println("  btnirq                 - Debounced button interrupt on IRQ3");
     e68Println("  logger                 - Run data logger (RTC/EEPROM/1-Wire/Parallel)");
-    e68Println("  go [addr]              - Execute code (default 0x00E10000)");
     e68Println("  load <file> [addr]     - Load SD file to RAM (default 0x00028000)");
     e68Println("  save <file> <start> <end|+len> - Save memory region to SD card");
-    e68Println("  rx [addr]              - Receive kermit file (defaults to RAM 0x00080000) ");
+    e68Println("  rx [addr]                Receive binary via E-Kermit to RAM (def 0x80000)");
+    e68Println("  rxs [addr]               Receive binary via E-Kermit and auto-save to SD");
+    e68Println("  go [addr]                Execute code at addr (def last loaded/staged)");
     e68Println("  reg [reg] [val]        - View or set CPU regs (d0-d7, a0-a7, pc, sr, etc.)");
     e68Println("  bp [addr]              - Set or list TRAP #12 software breakpoints");
     e68Println("  bc [addr]              - Clear one or all breakpoints");
@@ -539,10 +544,14 @@ void kmain(void) {
 	    cmd_save(p + 4);
 	    continue;
 	}
-        if (strcmp(p, "rx") == 0) {
-            cmd_rx(p + 2);
-            continue;
-        }
+	if (strncmp(p, "rxs", 3) == 0 && (p[3] == '\0' || p[3] == ' ' || p[3] == '\t')) {
+	    cmd_rx(p + 3, true);
+	    continue;
+	}
+	if (strncmp(p, "rx", 2) == 0 && (p[2] == '\0' || p[2] == ' ' || p[2] == '\t')) {
+	    cmd_rx(p + 2, false);
+	    continue;
+	}
 	if (strncmp(p, "dis", 3) == 0 && (*(p + 3) == '\0' || *(p + 3) == ' ')) {
 	    cmd_disasm(p + 3, &current_addr);
 	    continue;

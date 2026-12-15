@@ -10,6 +10,8 @@ extern uint8_t tsr_blob_start[];
 extern uint8_t tsr_blob_end[];
 extern uint8_t tsr_efp_checkinput[];
 extern uint8_t tsr_efp_recvchar[];
+extern uint8_t tsr_irq2_isr[];
+extern uint8_t tsr_irq3_hook[];
 extern uint8_t tsr_state_area[];
 
 #define TSR_RESERVE_SZ  0x1000  /* 4 KB TSR block */
@@ -31,6 +33,23 @@ static uint32_t detect_ram_top(void) {
     return (sp + 0xFFFFUL) & ~0xFFFFUL;
 }
 
+static uint32_t get_vbr_safe(void) {
+    uint32_t vbr = 0;
+    __asm__ volatile (
+        "move.l  0x00000010, %%a0\n\t"
+        "lea     1f(%%pc), %%a1\n\t"
+        "move.l  %%a1, 0x00000010\n\t"
+        "move.l  %%sp, %%a1\n\t"
+        ".word   0x4E7A, 0x0801\n\t"        /* movec %vbr, %d0 (traps to 1f on 68000) */
+        "move.l  %%d0, %0\n\t"
+        "1:\n\t"
+        "move.l  %%a1, %%sp\n\t"
+        "move.l  %%a0, 0x00000010\n\t"
+        : "+r"(vbr) : : "d0", "a0", "a1", "cc", "memory"
+    );
+    return vbr;
+}
+
 /* Safely flush instruction cache on 68020/68030; harmless no-op on 68000/68010 */
 static void flush_icache_safe(void) {
     __asm__ volatile (
@@ -48,18 +67,22 @@ static void flush_icache_safe(void) {
     );
 }
 
-/* Chain-load /SHELL.BIN from SD card into _LOAD_ADDRESS without warm-booting */
-static void chain_load_shell(uint32_t tsr_base) {
-    mcPrintln("Initializing SD card to chain-load /SHELL.BIN...");
+/* Chain-load a binary (/SHELL.BIN or /MEMMON.BIN) from SD card into _LOAD_ADDRESS */
+static void chain_load_binary(uint32_t tsr_base, const char *path) {
+    mcPrint("Initializing SD card to chain-load ");
+    mcPrint((char*)path);
+    mcPrintln("...");
 
     if (!SD_FAT_initialize()) {
         mcPrintln("ERROR: SD card initialization failed!");
         return;
     }
 
-    FL_FILE *f = fl_fopen("/SHELL.BIN", "r");
+    FL_FILE *f = fl_fopen(path, "r");
     if (!f) {
-        mcPrintln("ERROR: /SHELL.BIN not found on SD card!");
+        mcPrint("ERROR: ");
+        mcPrint((char*)path);
+        mcPrintln(" not found on SD card!");
         return;
     }
 
@@ -72,7 +95,9 @@ static void chain_load_shell(uint32_t tsr_base) {
     }
     fl_fclose(f);
 
-    mcPrint("Loaded /SHELL.BIN (0x");
+    mcPrint("Loaded ");
+    mcPrint((char*)path);
+    mcPrint(" (0x");
     print_hex32(total);
     mcPrintln(" bytes). Launching...\r\n");
 
@@ -115,7 +140,6 @@ static void chain_load_shell(uint32_t tsr_base) {
 }
 
 static void apply_xosera_text_mode(char mode) {
-    // Option '0': skip Xosera initialization completely (serial-only / no Xosera card)
     if (mode == '0') {
         mcPrintln("Skipping Xosera init (serial console mode).");
         return;
@@ -156,7 +180,7 @@ static void select_xosera_mode_at_boot(void) {
     mcPrintln("  [4] 106x60 (848x480 Widescreen, 8x8 compact font)");
     mcPrint("Choice [0-4]: ");
 
-    char choice = '2'; // Change to '0' if you want serial-only as default
+    char choice = '2';
 
     for (int i = 0; i < 200; i++) {
         if (mcCheckchar()) {
@@ -177,9 +201,34 @@ static void select_xosera_mode_at_boot(void) {
     apply_xosera_text_mode(choice);
 }
 
+static const char *select_boot_program(void) {
+    mcPrintln("");
+    mcPrintln("Select Boot Program (auto-booting [S] in 2s):");
+    mcPrintln("  [S] Shell  (/SHELL.BIN)  [DEFAULT]");
+    mcPrintln("  [M] Memmon (/MEMMON.BIN)");
+    mcPrint("Choice [S/M]: ");
+
+    for (int i = 0; i < 200; i++) {
+        if (mcCheckchar()) {
+            char c = mcReadchar();
+            if (c == 'm' || c == 'M') {
+                mcPrintln("M");
+                return "/MEMMON.BIN";
+            } else if (c == 's' || c == 'S' || c == '\r' || c == '\n') {
+                mcPrintln("S");
+                return "/SHELL.BIN";
+            }
+        }
+        mcBusywait(10000); // 10 ms
+    }
+
+    mcPrintln("S");
+    return "/SHELL.BIN";
+}
+
 void kmain(void) {
     mcPrintln("==========================================");
-    mcPrintln(" rosco_m68k Kemojo IKBD Resident Driver   ");
+    mcPrintln(" rosco_m68k Kemojo IKBD + RTC IRQ2 TSR    ");
     mcPrintln("==========================================");
 
     uint32_t cur_recv  = (uint32_t)(uintptr_t)_EFP_INPUTCHAR;
@@ -196,7 +245,7 @@ void kmain(void) {
         uint32_t magic = *(volatile uint32_t *)(uintptr_t)(check_base + state_off);
         if (magic == 0x494B4244) {
             already_installed = true;
-            mcPrintln("Kemojo IKBD TSR already active.");
+            mcPrintln("Kemojo IKBD + RTC TSR already active.");
         }
     }
 
@@ -206,6 +255,8 @@ void kmain(void) {
 
         uint32_t off_check = (uint32_t)(tsr_efp_checkinput - tsr_blob_start);
         uint32_t off_recv  = (uint32_t)(tsr_efp_recvchar - tsr_blob_start);
+        uint32_t off_irq2  = (uint32_t)(tsr_irq2_isr - tsr_blob_start);
+        uint32_t off_irq3  = (uint32_t)(tsr_irq3_hook - tsr_blob_start);
 
         tsr_entry_fn relocated_init  = (tsr_entry_fn)(uintptr_t)(tsr_base + 0);
         tsr_entry_fn relocated_check = (tsr_entry_fn)(uintptr_t)(tsr_base + off_check);
@@ -219,14 +270,38 @@ void kmain(void) {
         _EFP_CHECKCHAR  = relocated_check;
         _EFP_INPUTCHAR  = relocated_recv;
 
+        /* Hook Level 2 (RTC IRQ2) and chain the active 100Hz DUART timer vector */
+        uint32_t vbr = get_vbr_safe();
+        uint8_t duart_vec = *(volatile uint8_t *)0x00F00019UL;
+        if (duart_vec == 0x0F || duart_vec == 0x00) {
+            duart_vec = 27; /* Autovector fallback if IVR uninitialized */
+        }
+
+        volatile uint32_t *vec24    = (volatile uint32_t *)(uintptr_t)(vbr + 24UL * 4UL);
+        volatile uint32_t *vec26    = (volatile uint32_t *)(uintptr_t)(vbr + 26UL * 4UL);
+        volatile uint32_t *vec_tick = (volatile uint32_t *)(uintptr_t)(vbr + (uint32_t)duart_vec * 4UL);
+
+        uint8_t *st = (uint8_t *)(uintptr_t)(tsr_base + state_off);
+        *(uint32_t *)(st + 16) = *vec_tick; /* Save original ROM 100Hz handler */
+
+        *vec24    = tsr_base + off_irq2;
+        *vec26    = tsr_base + off_irq2;
+        *vec_tick = tsr_base + off_irq3;
+        flush_icache_safe();
+
+        /* Set CPU SR IPL mask to 1 so IRQ2 (RTC) and IRQ3 (100Hz) are active */
+        uint16_t sr = 0;
+        __asm__ volatile ("move.w %%sr, %0" : "=d"(sr));
+        sr = (uint16_t)((sr & 0xF8FFU) | 0x0100U);
+        __asm__ volatile ("move.w %0, %%sr" : : "d"(sr) : "cc");
+
         mcPrint("Installed TSR at: 0x");
         print_hex32(tsr_base);
         mcPrintln("");
     }
 
-    // Show Xosera screen moode boot menu
     select_xosera_mode_at_boot();
 
-    /* Chain-load /SHELL.BIN directly without warm-booting */
-    chain_load_shell(tsr_base);
+    const char *boot_path = select_boot_program();
+    chain_load_binary(tsr_base, boot_path);
 }

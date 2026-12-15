@@ -2,11 +2,15 @@
 #include <stdint.h>
 #include <string.h>
 #include <machine.h>
+#include <ctype.h>
+#include <sdfat.h> 
 #include "easy68k/easy68k.h"
 #include "term.h"
 #include "cdefs.h"
 #include "kermit.h"
 #include "kermit_rx.h"
+
+extern uint32_t last_load_addr;
 
 /* Place large E-Kermit sliding-window buffers safely in upper RAM */
 static UCHAR o_buf[OBUFLEN + 8];
@@ -161,12 +165,63 @@ uint32_t kermit_receive(uint32_t dest_addr, char *filename_out, uint32_t max_nam
     return (uint32_t)(rx_cur_ptr - rx_start_ptr);
 }
 
-void cmd_rx(char *args) {
-    while (*args == ' ' || *args == '\t') args++;
+static void save_buffer_to_sd(const char *raw_name, uint32_t addr, uint32_t len) {
+    char path[32];
+    path[0] = '/';
+    int j = 1;
+    for (int i = 0; raw_name[i] != '\0' && j < 30; i++) {
+        char c = raw_name[i];
+        if (c == '/' || c == '\\') { j = 1; continue; } /* Strip host directory path */
+        path[j++] = (char)toupper((unsigned char)c);
+    }
+    path[j] = '\0';
+
+    if (!SD_check_support() || !SD_FAT_initialize()) {
+        e68Println("  [ERR] SD card init failed.");
+        return;
+    }
+
+    FILE *f = fl_fopen(path, "wb");
+    if (!f) {
+        e68Print("  [ERR] Cannot open ");
+        e68Println(path);
+        return;
+    }
+
+    uint32_t written = (uint32_t)fl_fwrite((const void *)(uintptr_t)addr, 1, len, f);
+    fl_fclose(f);
+
+    e68Print("Saved 0x");
+    print_hex32(written);
+    e68Print(" bytes to SD:");
+    e68Println(path);
+}
+
+static bool parse_rx_addr(const char *s, uint32_t *out) {
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
+    else if (s[0] == '$') s++;
+    if (*s == '\0') return false;
+
+    uint32_t val = 0;
+    while (*s != '\0' && *s != ' ' && *s != '\t') {
+        char c = *s++;
+        uint32_t nib;
+        if (c >= '0' && c <= '9') nib = (uint32_t)(c - '0');
+        else if (c >= 'a' && c <= 'f') nib = (uint32_t)(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') nib = (uint32_t)(c - 'A' + 10);
+        else return false;
+        val = (val << 4) | nib;
+    }
+    *out = val;
+    return true;
+}
+
+void cmd_rx(char *args, bool auto_save_sd) {
     uint32_t addr = 0x00080000UL;
+    while (*args == ' ' || *args == '\t') args++;
     if (*args != '\0') {
-        if (!parse_hex(&args, &addr)) {
-            e68Println("Usage: rx [addr]  (default 0x00080000)");
+        if (!parse_rx_addr(args, &addr)) {
+            e68Println("Usage: rx [addr]  or  rxs [addr]");
             return;
         }
     }
@@ -174,7 +229,7 @@ void cmd_rx(char *args) {
     e68Print("Waiting for E-Kermit transfer to 0x");
     print_hex32(addr);
     e68Println(" ...");
-    
+
     while ((*DUART_SRA_REG & 0x01U) != 0) {
         (void)*DUART_RBA_REG;
     }
@@ -187,16 +242,15 @@ void cmd_rx(char *args) {
         return;
     }
 
-    e68Print("Received ");
-    if (fname[0] != '\0') {
-        e68Print(fname);
-        e68Print(" (0x");
-    } else {
-        e68Print("(0x");
-    }
+    last_load_addr = addr;
+
+    e68Print("\r\nReceived 0x");
     print_hex32(bytes);
-    e68Print(" bytes) at 0x");
+    e68Print(" bytes at 0x");
     print_hex32(addr);
     e68Println("");
-    e68Println("Use 'save <FILE.BIN> <addr> +<byte_size>' to write to SD card.");
+
+    if (auto_save_sd && fname[0] != '\0') {
+        save_buffer_to_sd(fname, addr, bytes);
+    }
 }

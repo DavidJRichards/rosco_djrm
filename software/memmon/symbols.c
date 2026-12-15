@@ -54,6 +54,7 @@ static const rosco_sym_t rosco_syms[] = {
     { 0x000000B8UL, "VEC_TRAP14_XBIOS",       "TRAP #14 Vector (Firmware EFP)" },
     { 0x000000BCUL, "VEC_TRAP15_E68K",        "TRAP #15 Vector (Easy68K I/O)" },
 
+    { 0x000003F4UL, "RTC_IRQ_CNT",            "Resident 1Hz RTC IRQ2 Counter" },
     /* 2. rosco_m68k System Data Block & EFPs ($00000400 - $00028000) */
     { 0x00000400UL, "SDB_MAGIC",              "System Data Block Magic" },
     { 0x00000404UL, "SDB_STATUS",             "System Status Flags" },

@@ -1,5 +1,5 @@
 | ============================================================================
-| Pure Position-Independent Resident Kemojo IKBD TSR for rosco_m68k (68030)
+| Pure Position-Independent Resident Kemojo IKBD + RTC IRQ2 TSR (68000–68030)
 | ============================================================================
     .section .text.ikbd_tsr, "ax", @progbits
     .align 2
@@ -7,6 +7,8 @@
     .global tsr_blob_start
     .global tsr_efp_checkinput
     .global tsr_efp_recvchar
+    .global tsr_irq2_isr
+    .global tsr_irq3_hook
     .global tsr_state_area
     .global tsr_blob_end
 
@@ -18,14 +20,24 @@
 .equ DUART_CSRB,    0x00F00013
 .equ DUART_CRB,     0x00F00015
 .equ DUART_RHRB,    0x00F00017
+.equ DUART_OPCR,    0x00F0001B  | Output Port Configuration Register
+.equ DUART_OPR_SET, 0x00F0001D  | Bit 3 (0x08) asserts OP3 low  (Red LED ON)
+.equ DUART_OPR_CLR, 0x00F0001F  | Bit 3 (0x08) releases OP3 high (Red LED OFF)
+
+| Shared Low-RAM Mirror for memmon / exptest
+.equ RTC_CNT_RAM,   0x000003F4
 
 | State Block Offsets (relative to tsr_state_area)
 .equ ST_MAGIC,      0           | 4 bytes: 'IKBD' (0x494B4244)
 .equ ST_MODS,       4           | 1 byte:  bit0=LShift, bit1=RShift, bit2=Ctrl, bit3=Alt, bit4=Caps
 .equ ST_MSTATE,     5           | 1 byte:  0=idle, 1=dx, 2=dy
 .equ ST_MHDR,       6           | 1 byte:  mouse header byte
-.equ ST_KHEAD,      7           | 1 byte:  ring buffer head (0..15)
-.equ ST_KTAIL,      8           | 1 byte:  ring buffer tail (0..15)
+.equ ST_KHEAD,      7           | 1 byte:  ring buffer head (0..31)
+.equ ST_KTAIL,      8           | 1 byte:  ring buffer tail (0..31)
+.equ ST_LED_STATE,  9           | 1 byte:  0 = Red LED OFF, 1 = Red LED ON
+.equ ST_REARM_CNT,  10          | 1 byte:  100Hz ticks remaining until IRQ2 re-arm
+.equ ST_RTC_CNT,    12          | 4 bytes: 32-bit RTC IRQ2 hit counter
+.equ ST_OLD_VEC27,  16          | 4 bytes: saved ROM Level 3 (100Hz) vector
 .equ ST_KBUF,       32          | 32 bytes: ASCII ring buffer
 
 tsr_blob_start:
@@ -41,6 +53,12 @@ tsr_blob_start:
     clr.b   ST_MHDR(%a0)
     clr.b   ST_KHEAD(%a0)
     clr.b   ST_KTAIL(%a0)
+    clr.b   ST_LED_STATE(%a0)
+    clr.b   ST_REARM_CNT(%a0)
+    clr.l   ST_RTC_CNT(%a0)
+    clr.l   RTC_CNT_RAM
+    move.b  #0x00, DUART_OPCR           | Set OP0..OP7 as general-purpose outputs
+    move.b  #0x08, DUART_OPR_CLR        | Ensure Red DUART LED starts OFF
 
     | Configure XR68C681 DUART Channel B for 115200 8N1
     move.b  #0x20, DUART_CRB            | Reset Receiver B
@@ -111,6 +129,54 @@ tsr_efp_recvchar:
     moveq   #0, %d0
     move.b  DUART_RHRA, %d0
     movem.l (%sp)+, %d1-%d3/%a0-%a1
+    rts
+
+| ----------------------------------------------------------------------------
+| Entry 3: Level 2 (IRQ2) RTC 1Hz Red DUART LED Toggle & Single-Shot Masker
+| ----------------------------------------------------------------------------
+tsr_irq2_isr:
+    move.l  %a0, -(%sp)
+    lea     tsr_state_area(%pc), %a0
+
+    addq.l  #1, ST_RTC_CNT(%a0)
+    move.l  ST_RTC_CNT(%a0), RTC_CNT_RAM
+    move.b  #55, ST_REARM_CNT(%a0)      | Cooldown 550 ms (past 500 ms low phase)
+
+    move.b  #0x00, DUART_OPCR           | Keep OP0..OP7 in GPIO mode after chain-load
+    eor.b   #1, ST_LED_STATE(%a0)
+    beq.s   .led_off
+    move.b  #0x08, DUART_OPR_SET        | Red DUART LED ON  (OP3 low)
+    bra.s   .irq2_done
+.led_off:
+    move.b  #0x08, DUART_OPR_CLR        | Red DUART LED OFF (OP3 high)
+
+.irq2_done:
+    movea.l (%sp)+, %a0
+    ori.w   #0x0200, (%sp)              | Mask IRQ2 until 550 ms cooldown expires
+    rte
+
+| ----------------------------------------------------------------------------
+| Entry 4: Level 3 (IRQ3 100Hz) Chained Hook to Re-Arm IRQ2 After Cooldown
+| ----------------------------------------------------------------------------
+tsr_irq3_hook:
+    move.l  %a0, -(%sp)
+    lea     tsr_state_area(%pc), %a0
+
+    tst.b   ST_REARM_CNT(%a0)
+    beq.s   .irq3_ensure_unmasked
+    subq.b  #1, ST_REARM_CNT(%a0)
+    bne.s   .irq3_chain
+
+.irq3_ensure_unmasked:
+    cmpi.w  #0x2700, 4(%sp)             | Respect critical sections (IPL == 7)
+    beq.s   .irq3_chain
+    andi.w  #0xF8FF, 4(%sp)
+    ori.w   #0x0100, 4(%sp)             | Ensure IRQ2 (Level 2) stays enabled
+
+.irq3_chain:
+    move.l  ST_OLD_VEC27(%a0), -(%sp)
+    movea.l 4(%sp), %a0
+    move.l  (%sp)+, (%sp)
     rts
 
 | ----------------------------------------------------------------------------
