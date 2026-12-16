@@ -1,6 +1,6 @@
 CPU=68030
 PROGRAM=xclock
-SOURCES=main.c xclock_gfx.c rosco_i2c.c rosco_rtc_ee.c rosco_ds18b20.c rosco_delay.c
+SOURCES=main.c xclock_gfx.c xclock_log.c rosco_i2c.c rosco_rtc_ee.c rosco_ds18b20.c rosco_log.c rosco_parallel.c rosco_delay.c
 EXTRA_LIBS=-lsdfat
 EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
 

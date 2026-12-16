@@ -51,7 +51,15 @@ void rdelay_calibrate(void) {
 }
 
 void rdelay_ms(uint32_t ms) {
+#if defined(__mc68030__)
+    uint32_t saved_cacr = 0;
+    uint32_t zero_cacr  = 0;
+    __asm__ volatile ("movec %%cacr, %0\n\tmovec %1, %%cacr" : "=d"(saved_cacr) : "d"(zero_cacr));
+#endif
     for (uint32_t m = 0; m < ms; m++) {
         rdelay_us(1000UL);
     }
+#if defined(__mc68030__)
+    __asm__ volatile ("movec %0, %%cacr" : : "d"(saved_cacr));
+#endif
 }

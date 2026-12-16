@@ -133,6 +133,7 @@ bool ds18b20_read_rom(uint8_t rom_out[8]) {
     return ow_crc8(rom_out, 7) == *(rom_out + 7);
 }
 
+#if 0
 bool ds18b20_read_temp_tenths(int16_t *tenths_c) {
     if (!ow_reset()) return false;
     ow_write_byte(0xCC);
@@ -151,3 +152,32 @@ bool ds18b20_read_temp_tenths(int16_t *tenths_c) {
     *tenths_c = (int16_t)((raw * 10) / 16);
     return true;
 }
+#else
+bool ds18b20_read_temp_tenths(int16_t *tenths_c) {
+    OW_RELEASE();
+    rdelay_us(50);
+
+    if (!ow_reset()) return false;
+    ow_write_byte(0xCC); /* Skip ROM */
+    ow_write_byte(0x44); /* Convert T */
+
+    /* Undisturbed 800 ms wait (works in both 3-wire and parasitic power modes) */
+    rdelay_ms(800);
+
+    if (!ow_reset()) return false;
+    ow_write_byte(0xCC); /* Skip ROM */
+    ow_write_byte(0xBE); /* Read Scratchpad */
+
+    uint8_t sp[9];
+    for (uint8_t i = 0; i < 9; i++) {
+        sp[i] = ow_read_byte();
+    }
+    if (ow_crc8(sp, 8) != sp[8]) {
+        return false;
+    }
+
+    int16_t raw = (int16_t)((sp[1] << 8) | sp[0]);
+    *tenths_c = (int16_t)((raw * 10) / 16);
+    return true;
+}
+#endif

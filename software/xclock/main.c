@@ -7,6 +7,7 @@
 #include "rosco_rtc_ee.h"
 #include "rosco_ds18b20.h"
 #include "xclock_gfx.h"
+#include "xclock_log.h"
 
 #define RTC_IRQ_CNT_PTR ((volatile uint32_t *)0x000003F4UL)
 #define SYS_TICK_100HZ  ((volatile uint32_t *)0x0000040CUL)
@@ -173,41 +174,44 @@ static void draw_big_digital_static(void) {
 
     gfx_draw_str_5x7(28, 28, "ROSCO M68K CLASSIC V2", COL_YELLOW, 0xFF, 1);
     gfx_draw_str_5x7(220, 28, "DS1307 RTC", COL_SILVER, 0xFF, 1);
-    gfx_draw_str_5x7(34, 206, "[D] MODE   [T] TEMP   [Q] QUIT", COL_SILVER, 0xFF, 1);
+    gfx_draw_str_5x7(24, 206, "[D] MODE  [G] GRAPH  [T] TEMP  [Q] QUIT", COL_SILVER, 0xFF, 1);
 }
 
 static void draw_big_digital_dynamic(const ds1307_time_t *t, bool rtc_ok, bool irq_sync,
                                      bool temp_ok, int16_t temp_tenths) {
-    gfx_restore_rect(20, 54, 280, 140);
+    gfx_restore_rect(20, 52, 280, 150);
 
-    draw_7seg_digit(26,  62, 40, 70, 6, t->hours / 10, COL_GREEN, COL_DKGREEN);
-    draw_7seg_digit(72,  62, 40, 70, 6, t->hours % 10, COL_GREEN, COL_DKGREEN);
+    draw_7seg_digit(26,  56, 40, 70, 6, t->hours / 10, COL_GREEN, COL_DKGREEN);
+    draw_7seg_digit(72,  56, 40, 70, 6, t->hours % 10, COL_GREEN, COL_DKGREEN);
 
     uint8_t colon_col = (t->seconds & 1U) ? COL_CYAN : COL_TEAL;
-    gfx_fill_rect(119, 80, 6, 6, colon_col);
-    gfx_fill_rect(119, 108, 6, 6, colon_col);
+    gfx_fill_rect(119, 74, 6, 6, colon_col);
+    gfx_fill_rect(119, 102, 6, 6, colon_col);
 
-    draw_7seg_digit(132, 62, 40, 70, 6, t->minutes / 10, COL_GREEN, COL_DKGREEN);
-    draw_7seg_digit(178, 62, 40, 70, 6, t->minutes % 10, COL_GREEN, COL_DKGREEN);
+    draw_7seg_digit(132, 56, 40, 70, 6, t->minutes / 10, COL_GREEN, COL_DKGREEN);
+    draw_7seg_digit(178, 56, 40, 70, 6, t->minutes % 10, COL_GREEN, COL_DKGREEN);
 
-    draw_7seg_digit(232, 88, 24, 44, 4, t->seconds / 10, COL_YELLOW, COL_OLIVE);
-    draw_7seg_digit(262, 88, 24, 44, 4, t->seconds % 10, COL_YELLOW, COL_OLIVE);
+    draw_7seg_digit(232, 82, 24, 44, 4, t->seconds / 10, COL_YELLOW, COL_OLIVE);
+    draw_7seg_digit(262, 82, 24, 44, 4, t->seconds % 10, COL_YELLOW, COL_OLIVE);
 
     char date_buf[22];
     snprintf(date_buf, sizeof(date_buf), "DATE: 20%02u-%02u-%02u",
              (unsigned)t->year, (unsigned)t->month, (unsigned)t->day);
-    gfx_draw_str_5x7(28, 154, date_buf, COL_WHITE, 0xFF, 1);
+    gfx_draw_str_5x7(28, 136, date_buf, COL_WHITE, 0xFF, 1);
 
     char temp_buf[18];
     format_temp_str(temp_buf, sizeof(temp_buf), temp_ok, temp_tenths);
-    gfx_draw_str_5x7(164, 154, temp_buf, temp_ok ? COL_YELLOW : COL_GRAY, 0xFF, 1);
+    gfx_draw_str_5x7(164, 136, temp_buf, temp_ok ? COL_YELLOW : COL_GRAY, 0xFF, 1);
 
-    gfx_draw_str_5x7(28, 174,
+    gfx_draw_str_5x7(28, 150,
                      rtc_ok ? "RTC : ONLINE" : "RTC : FALLBACK",
                      rtc_ok ? COL_GREEN : COL_RED, 0xFF, 1);
-    gfx_draw_str_5x7(164, 174,
+    gfx_draw_str_5x7(164, 150,
                      irq_sync ? "SYNC: 1HZ IRQ2" : "SYNC: 100HZ",
                      irq_sync ? COL_CYAN : COL_YELLOW, 0xFF, 1);
+
+    /* Compact rolling temperature sparkline at bottom */
+    xlog_draw_sparkline(24, 164, 272, 34);
 }
 
 void kmain(void) {
@@ -217,51 +221,106 @@ void kmain(void) {
     uint16_t saved_w = 0, saved_tc = 0;
     gfx_init_320x240_4bpp(&saved_w, &saved_tc);
 
-    ds1307_time_t now  = { 26, 12, 16, 8, 30, 0 };
+    bool ee_logging    = false;
+    uint16_t ee_count  = 0;
+    uint16_t log_per   = RLOG_DEFAULT_PERIOD;
+    xlog_init(&ee_logging, &ee_count, &log_per);
+
+    ds1307_time_t now  = { 26, 12, 16, 14, 30, 0 };
     bool rtc_ok        = ds1307_get_time(&now);
     int16_t temp_c10   = 0;
     bool temp_ok       = ds18b20_read_temp_tenths(&temp_c10);
+    if (temp_ok) {
+        xlog_record_sample(&now, temp_c10, RLOG_TRIG_BOOT, ee_logging, &ee_count);
+    }
+
     bool irq_live      = tsr_rtc_active();
-    bool digital_mode  = false;
+    uint8_t view_mode  = 0; /* 0 = Analog+Digital, 1 = Big Digital+Sparkline, 2 = Full Graph+List */
+    int scroll_off     = 0;
+    uint16_t sec_accum = 0;
 
     draw_static_dial();
     gfx_save_background();
     draw_dynamic_hands(&now, rtc_ok, irq_live, temp_ok, temp_c10);
     gfx_present();
 
-    uint32_t last_irq            = *RTC_IRQ_CNT_PTR;
-    uint32_t irq_at_last_sec     = last_irq;
-    uint8_t  last_sec            = now.seconds;
-    uint8_t  missed_irq_secs     = 0;
+    uint32_t last_irq        = *RTC_IRQ_CNT_PTR;
+    uint32_t irq_at_last_sec = last_irq;
+    uint8_t  last_sec        = now.seconds;
+    uint8_t  missed_irq_secs = 0;
 
     while (true) {
-        if (mcCheckchar()) {
-            char ch = (char)mcReadchar();
-            if (ch == 'q' || ch == 'Q' || ch == 27) {
-                break;
-            } else if (ch == 'd' || ch == 'D' || ch == ' ') {
-                digital_mode = !digital_mode;
-                if (digital_mode) {
-                    draw_big_digital_static();
-                    gfx_save_background();
-                    draw_big_digital_dynamic(&now, rtc_ok, irq_live, temp_ok, temp_c10);
-                } else {
-                    draw_static_dial();
-                    gfx_save_background();
-                    draw_dynamic_hands(&now, rtc_ok, irq_live, temp_ok, temp_c10);
-                }
-                gfx_present();
-            } else if (ch == 't' || ch == 'T') {
-                temp_ok = ds18b20_read_temp_tenths(&temp_c10);
-                if (digital_mode) {
-                    draw_big_digital_dynamic(&now, rtc_ok, irq_live, temp_ok, temp_c10);
-                    gfx_present_rect(20, 54, 280, 140);
-                } else {
-                    draw_dynamic_hands(&now, rtc_ok, irq_live, temp_ok, temp_c10);
-                    gfx_present_rect(214, 72, 96, 106);
+            while (mcCheckchar()) {
+                char ch = (char)mcReadchar();
+                if (ch == 'q' || ch == 'Q' || ch == 27) {
+                    gfx_restore_console(saved_w, saved_tc);
+                    return;
+                } else if (ch == 'd' || ch == 'D' || ch == ' ') {
+                    view_mode = (view_mode == 1) ? 0 : 1;
+                    if (view_mode == 1) {
+                        draw_big_digital_static();
+                        gfx_save_background();
+                        draw_big_digital_dynamic(&now, rtc_ok, irq_live, temp_ok, temp_c10);
+                    } else {
+                        draw_static_dial();
+                        gfx_save_background();
+                        draw_dynamic_hands(&now, rtc_ok, irq_live, temp_ok, temp_c10);
+                    }
+                    gfx_present();
+                } else if (ch == 'g' || ch == 'G') {
+                    if (view_mode == 2) {
+                        view_mode = 0;
+                        draw_static_dial();
+                        gfx_save_background();
+                        draw_dynamic_hands(&now, rtc_ok, irq_live, temp_ok, temp_c10);
+                    } else {
+                        view_mode = 2;
+                        scroll_off = 0;
+                        xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                    }
+                    gfx_present();
+                } else if (ch == 't' || ch == 'T') {
+                    temp_ok = ds18b20_read_temp_tenths(&temp_c10);
+                    if (temp_ok) {
+                        xlog_record_sample(&now, temp_c10, RLOG_TRIG_MANUAL, ee_logging, &ee_count);
+                    }
+                    if (view_mode == 2) {
+                        xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                        gfx_present();
+                    } else if (view_mode == 1) {
+                        draw_big_digital_dynamic(&now, rtc_ok, irq_live, temp_ok, temp_c10);
+                        gfx_present_rect(20, 52, 280, 150);
+                    } else {
+                        draw_dynamic_hands(&now, rtc_ok, irq_live, temp_ok, temp_c10);
+                        gfx_present_rect(214, 72, 96, 106);
+                    }
+                } else if (ch == 'l' || ch == 'L') {
+                    ee_logging = !ee_logging;
+                    if (view_mode == 2) {
+                        xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                        gfx_present();
+                    }
+                } else if ((ch == 'u' || ch == 'U' || ch == '-' || ch == '_') && view_mode == 2) {
+                    if (scroll_off > 0) {
+                        scroll_off--;
+                        xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                        gfx_present();
+                    }
+                } else if ((ch == 'n' || ch == 'N' || ch == '+' || ch == '=') && view_mode == 2) {
+                    uint16_t max_off = (xlog_hist_count() > 12) ? (uint16_t)(xlog_hist_count() - 12) : 0;
+                    if (scroll_off < (int)max_off) {
+                        scroll_off++;
+                        xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                        gfx_present();
+                    }
+                } else if ((ch == 'c' || ch == 'C') && view_mode == 2) {
+                    ee_count = 0;
+                    (void)rlog_save_count(0);
+                    xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                    gfx_present();
                 }
             }
-        }
+        
 
         uint32_t cur_irq = *RTC_IRQ_CNT_PTR;
         if (cur_irq != last_irq) {
@@ -282,17 +341,25 @@ void kmain(void) {
             irq_at_last_sec = cur_irq;
             last_sec = now.seconds;
 
-            if (digital_mode) {
+            if (view_mode == 1) {
                 draw_big_digital_dynamic(&now, rtc_ok, irq_live, temp_ok, temp_c10);
-                gfx_present_rect(20, 54, 280, 140);
-            } else {
+                gfx_present_rect(20, 52, 280, 150);
+            } else if (view_mode == 0) {
                 draw_dynamic_hands(&now, rtc_ok, irq_live, temp_ok, temp_c10);
                 gfx_present_rect(26, 38, 164, 164);
                 gfx_present_rect(214, 72, 96, 106);
             }
 
-            if ((now.seconds % 10) == 0) {
+            if (++sec_accum >= log_per) {
+                sec_accum = 0;
                 temp_ok = ds18b20_read_temp_tenths(&temp_c10);
+                if (temp_ok) {
+                    xlog_record_sample(&now, temp_c10, RLOG_TRIG_TIMER, ee_logging, &ee_count);
+                }
+                if (view_mode == 2) {
+                    xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                    gfx_present();
+                }
             }
         }
     }
