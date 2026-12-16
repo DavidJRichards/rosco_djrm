@@ -66,22 +66,20 @@ static void calc_min_max(uint16_t start_idx, uint16_t n, int16_t *min_t, int16_t
         if (v > hi) hi = v;
     }
 
-    /* Enforce at least a 4.0 C (40 tenths) vertical span so minor room drift stays calm */
-    int16_t min_span = 40;
-    if ((hi - lo) < min_span) {
-        int16_t mid = (int16_t)((lo + hi) / 2);
-        /* Snap midpoint to nearest whole degree (multiple of 10 tenths) */
-        mid = (int16_t)(((mid + (mid >= 0 ? 5 : -5)) / 10) * 10);
-        lo = (int16_t)(mid - (min_span / 2));
-        hi = (int16_t)(mid + (min_span / 2));
-    } else {
-        /* Pad outward to clean whole-degree boundaries */
-        lo = (int16_t)((lo / 10) * 10 - (lo < 0 ? 10 : 0));
-        hi = (int16_t)(((hi + 9) / 10) * 10);
+    /* Floor lo and ceil hi to exact whole-degree multiples (10 tenths = 1.0 C) */
+    int16_t lo_deg = (lo >= 0) ? (int16_t)(lo / 10) : (int16_t)((lo - 9) / 10);
+    int16_t hi_deg = (hi >= 0) ? (int16_t)((hi + 9) / 10) : (int16_t)(hi / 10);
+
+    /* Ensure at least a 5.0 C (5 whole-degree intervals) span */
+    while ((hi_deg - lo_deg) < 5) {
+        lo_deg--;
+        if ((hi_deg - lo_deg) < 5) {
+            hi_deg++;
+        }
     }
 
-    *min_t = lo;
-    *max_t = hi;
+    *min_t = (int16_t)(lo_deg * 10);
+    *max_t = (int16_t)(hi_deg * 10);
 }
 
 static void format_short_temp(char *buf, size_t len, int16_t t) {
@@ -156,11 +154,6 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
         int px0 = gx + 34, pw = gw - 38;
         int py0 = gy + 8,  ph = gh - 22; /* Leave 14px at bottom for X-axis HH:MM labels */
 
-        for (int g = 0; g <= 4; g++) {
-            int gy_line = py0 + (g * (ph - 1)) / 4;
-            gfx_line(px0, gy_line, px0 + pw - 1, gy_line, COL_GRAY);
-        }
-
         /* Synchronize graph right edge with top visible list row (newest) */
         uint16_t end_idx   = (uint16_t)newest;
         uint16_t avail     = (uint16_t)(end_idx + 1);
@@ -169,16 +162,26 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
 
         int16_t min_t = 0, max_t = 0;
         calc_min_max(start_idx, n, &min_t, &max_t);
+        int span = (int)(max_t - min_t);
+
+        /* Draw horizontal grid lines at exact integer Celsius values */
+        int deg_step = (span > 80) ? 20 : 10; /* 1.0 C per line (2.0 C if span > 8 C) */
+        for (int t_line = min_t; t_line <= max_t; t_line += deg_step) {
+            int val = t_line - min_t;
+            int gy_line = py0 + ph - 1 - (val * (ph - 1)) / span;
+            gfx_line(px0, gy_line, px0 + pw - 1, gy_line, COL_GRAY);
+        }
 
         char lbl[10];
         format_short_temp(lbl, sizeof(lbl), max_t);
         gfx_draw_str_5x7(gx + 3, py0, lbl, COL_YELLOW, 0xFF, 1);
-        format_short_temp(lbl, sizeof(lbl), (int16_t)((min_t + max_t) / 2));
-        gfx_draw_str_5x7(gx + 3, py0 + (ph / 2) - 3, lbl, COL_WHITE, 0xFF, 1);
+        int mid_t = ((min_t + max_t) / 20) * 10; /* Nearest integer degree near center */
+        int mid_py = py0 + ph - 1 - ((mid_t - min_t) * (ph - 1)) / span;
+        format_short_temp(lbl, sizeof(lbl), (int16_t)mid_t);
+        gfx_draw_str_5x7(gx + 3, mid_py - 3, lbl, COL_WHITE, 0xFF, 1);
         format_short_temp(lbl, sizeof(lbl), min_t);
         gfx_draw_str_5x7(gx + 3, py0 + ph - 7, lbl, COL_CYAN, 0xFF, 1);
 
-        int span = (int)(max_t - min_t);
         int prev_x = -1, prev_y = -1;
         for (uint16_t i = 0; i < n; i++) {
             int px = (n == 1) ? (px0 + pw / 2)
@@ -237,6 +240,6 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
         }
     }
 
-    gfx_draw_str_5x7(12, 198, "[G/D] CLOCK  [T] SAMPLE  [L] EE LOG  [U/N/I/M] SCRL", COL_SILVER, 0xFF, 1);
-    gfx_draw_str_5x7(12, 212, "[+/-] PERIOD [P] PRESET  [C] CLEAR   [Q] QUIT", COL_SILVER, 0xFF, 1);
+    gfx_draw_str_5x7(12, 198, "[G/D] CLOCK  [T] SAMPLE  [L] EE LOG  [U/N] SCROLL", COL_SILVER, 0xFF, 1);
+    gfx_draw_str_5x7(12, 212, "[C] CLEAR EE LOG                     [Q] QUIT", COL_SILVER, 0xFF, 1);
 }
