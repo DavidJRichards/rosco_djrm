@@ -248,6 +248,8 @@ void kmain(void) {
     uint32_t irq_at_last_sec = last_irq;
     uint8_t  last_sec        = now.seconds;
     uint8_t  missed_irq_secs = 0;
+    static const uint16_t per_presets[] = { 2, 5, 10, 30, 60, 300 };
+    uint8_t preset_idx = 2; /* Default 10s */
 
     while (true) {
             while (mcCheckchar()) {
@@ -300,27 +302,65 @@ void kmain(void) {
                         xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
                         gfx_present();
                     }
-                } else if ((ch == 'u' || ch == 'U' || ch == '-' || ch == '_') && view_mode == 2) {
-                    if (scroll_off > 0) {
-                        scroll_off--;
-                        xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
-                        gfx_present();
-                    }
-                } else if ((ch == 'n' || ch == 'N' || ch == '+' || ch == '=') && view_mode == 2) {
-                    uint16_t max_off = (xlog_hist_count() > 12) ? (uint16_t)(xlog_hist_count() - 12) : 0;
-                    if (scroll_off < (int)max_off) {
-                        scroll_off++;
-                        xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
-                        gfx_present();
-                    }
-                } else if ((ch == 'c' || ch == 'C') && view_mode == 2) {
-                    ee_count = 0;
-                    (void)rlog_save_count(0);
+            } else if ((ch == 'u' || ch == 'U') && view_mode == 2) {
+                if (scroll_off > 0) {
+                    scroll_off--;
                     xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
                     gfx_present();
                 }
+            } else if ((ch == 'n' || ch == 'N') && view_mode == 2) {
+                uint16_t max_off = (xlog_hist_count() > 12) ? (uint16_t)(xlog_hist_count() - 12) : 0;
+                if (scroll_off < (int)max_off) {
+                    scroll_off++;
+                    xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                    gfx_present();
+                }
+            } else if ((ch == 'i' || ch == 'I') && view_mode == 2) {
+                if (scroll_off > 0) {
+                    scroll_off = (scroll_off > 12) ? (scroll_off - 12) : 0;
+                    xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                    gfx_present();
+                }
+            } else if ((ch == 'm' || ch == 'M') && view_mode == 2) {
+                uint16_t max_off = (xlog_hist_count() > 12) ? (uint16_t)(xlog_hist_count() - 12) : 0;
+                if (scroll_off < (int)max_off) {
+                    scroll_off += 12;
+                    if (scroll_off > (int)max_off) scroll_off = (int)max_off;
+                    xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                    gfx_present();
+                }
+            } else if (ch == '+' || ch == '=') {
+                log_per = (log_per < 3600) ? (uint16_t)(log_per + 5) : 3600;
+                sec_accum = 0;
+                (void)rlog_save_period(log_per);
+                if (view_mode == 2) {
+                    xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                    gfx_present();
+                }
+            } else if (ch == '-' || ch == '_') {
+                log_per = (log_per > 6) ? (uint16_t)(log_per - 5) : 2;
+                sec_accum = 0;
+                (void)rlog_save_period(log_per);
+                if (view_mode == 2) {
+                    xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                    gfx_present();
+                }
+            } else if (ch == 'p' || ch == 'P') {
+                preset_idx = (uint8_t)((preset_idx + 1) % 6);
+                log_per = per_presets[preset_idx];
+                sec_accum = 0;
+                (void)rlog_save_period(log_per);
+                if (view_mode == 2) {
+                    xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                    gfx_present();
+                }
+            } else if ((ch == 'c' || ch == 'C') && view_mode == 2) {
+                ee_count = 0;
+                (void)rlog_save_count(0);
+                xlog_draw_full_screen(ee_logging, ee_count, log_per, scroll_off);
+                gfx_present();
             }
-        
+        }
 
         uint32_t cur_irq = *RTC_IRQ_CNT_PTR;
         if (cur_irq != last_irq) {

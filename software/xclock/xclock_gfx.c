@@ -72,7 +72,8 @@ static const uint8_t font5x7[][5] = {
     {0x3F,0x40,0x38,0x40,0x3F}, /* 41: 'W' */
     {0x63,0x14,0x08,0x14,0x63}, /* 42: 'X' */
     {0x07,0x08,0x70,0x08,0x07}, /* 43: 'Y' */
-    {0x61,0x51,0x49,0x45,0x43}  /* 44: 'Z' */
+    {0x61,0x51,0x49,0x45,0x43}, /* 44: 'Z' */
+    {0x08,0x08,0x3E,0x08,0x08}  /* 45: '+' */
 };
 
 static int glyph_index(char c) {
@@ -85,6 +86,7 @@ static int glyph_index(char c) {
     if (c == '/') return 6;
     if (c == '[') return 7;
     if (c == ']') return 8;
+    if (c == '+') return 45;
     if (c >= '0' && c <= '9') return 9 + (c - '0');
     if (c >= 'a' && c <= 'z') c = (char)(c - ('a' - 'A'));
     if (c >= 'A' && c <= 'Z') return 19 + (c - 'A');

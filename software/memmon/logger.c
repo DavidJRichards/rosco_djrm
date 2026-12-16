@@ -213,9 +213,21 @@ void cmd_logger(void) {
     uint32_t sec_accum = 0;
     bool prev_btn = rio_button_pressed();
 
+    ds1307_time_t clk_now;
+    uint8_t prev_rtc_sec = 0xFF;
+    if (ds1307_get_time(&clk_now)) {
+        prev_rtc_sec = clk_now.seconds;
+    }
+
     while (true) {
         if (mcCheckchar()) {
             char ch = (char)mcReadchar();
+	    /* Inside cmd_logger() loop: track exact DS1307 RTC seconds */
+	    ds1307_time_t clk_now;
+	    uint8_t prev_rtc_sec = 0xFF;
+	    if (ds1307_get_time(&clk_now)) {
+	        prev_rtc_sec = clk_now.seconds;
+	    }
             if (ch == 'q' || ch == 'Q') {
                 e68Println("Exiting logger -> returning to 030> monitor.");
                 return;
@@ -277,11 +289,9 @@ void cmd_logger(void) {
         prev_btn = btn_now;
 
         uint32_t cur_sec = use_tsr_rtc ? *RTC_IRQ_CNT_PTR : (*SYS_TICK_100HZ / 100UL);
-        if (cur_sec != last_sec) {
-            uint32_t delta = cur_sec - last_sec;
-            last_sec = cur_sec;
-            sec_accum += delta;
-            if (sec_accum >= period_sec) {
+        if (ds1307_get_time(&clk_now) && clk_now.seconds != prev_rtc_sec) {
+            prev_rtc_sec = clk_now.seconds;
+            if (++sec_accum >= period_sec) {
                 sec_accum = 0;
                 (void)log_sample(&record_count, RLOG_TRIG_TIMER, led_count_mode);
             }

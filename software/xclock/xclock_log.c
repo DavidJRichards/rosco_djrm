@@ -237,6 +237,6 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
         }
     }
 
-    gfx_draw_str_5x7(12, 198, "[G/D] CLOCK  [T] SAMPLE  [L] EE LOG  [U/N] SCROLL", COL_SILVER, 0xFF, 1);
-    gfx_draw_str_5x7(12, 212, "[C] CLEAR EE LOG                     [Q] QUIT", COL_SILVER, 0xFF, 1);
+    gfx_draw_str_5x7(12, 198, "[G/D] CLOCK  [T] SAMPLE  [L] EE LOG  [U/N/I/M] SCRL", COL_SILVER, 0xFF, 1);
+    gfx_draw_str_5x7(12, 212, "[+/-] PERIOD [P] PRESET  [C] CLEAR   [Q] QUIT", COL_SILVER, 0xFF, 1);
 }

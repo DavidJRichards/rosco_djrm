@@ -121,8 +121,13 @@ static int writefile(struct k_data *kd, UCHAR *s, int n) {
     memcpy(rx_cur_ptr, s, (size_t)n);
     rx_cur_ptr += n;
     rx_dot_accum += (uint32_t)n;
+#if 0
+    if (rx_dot_accum >= 4096UL) {
+        rx_dot_accum = 0UL;
+#else
     while (rx_dot_accum >= 2048UL) {
         rx_dot_accum -= 2048UL;
+#endif
         console_only_putchar('.');
         if (++rx_dot_col >= 64U) {
             rx_dot_col = 0;
@@ -267,7 +272,7 @@ void cmd_rx(char *args, bool auto_save_sd) {
 
     e68Print("Waiting for E-Kermit transfer to 0x");
     print_hex32(addr);
-    e68Println(" ...");
+    e68Println("");
 
     while ((*DUART_SRA_REG & 0x01U) != 0) {
         (void)*DUART_RBA_REG;
