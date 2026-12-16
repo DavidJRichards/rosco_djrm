@@ -22,12 +22,35 @@ static uint8_t *rx_start_ptr;
 static uint8_t *rx_cur_ptr;
 
 #define DUART_SRA_REG ((volatile uint8_t *)0x00F00003)
+#define DUART_CRA_REG ((volatile uint8_t *)0x00F00005)
 #define DUART_RBA_REG ((volatile uint8_t *)0x00F00007)
 #define DUART_TBA_REG ((volatile uint8_t *)0x00F00007)
+#define DUART_SRB_REG ((volatile uint8_t *)0x00F00013)
+#define DUART_RHRB_REG ((volatile uint8_t *)0x00F00017)
+
+static uint32_t rx_dot_accum = 0;
+static uint8_t  rx_dot_col   = 0;
+static bool     rx_aborted   = false;
 
 static int duart_rx_byte(void) {
-    while ((*DUART_SRA_REG & 0x01U) == 0) { }
+    while ((*DUART_SRA_REG & 0x01U) == 0) {
+        /* Poll IKBD (DUART Channel B) directly for Esc key-down scancode (0x01) */
+        if ((*DUART_SRB_REG & 0x01U) != 0) {
+            uint8_t sc = *DUART_RHRB_REG;
+            if (sc == 0x01U) { /* Atari ST IKBD Esc key make code */
+                rx_aborted = true;
+                return -1;
+            }
+        }
+    }
     return (int)(*DUART_RBA_REG);
+}
+
+static void console_only_putchar(char c) {
+    while ((*DUART_SRA_REG & 0x04U) == 0) { } /* Let any active Kermit TX byte finish */
+    *DUART_CRA_REG = 0x08;                   /* Disable DUART TX so serial stays silent */
+    mcPrintchar(c);                          /* Render on Xosera XANSI display only */
+    *DUART_CRA_REG = 0x04;                   /* Re-enable DUART TX */
 }
 
 static void duart_tx_byte(uint8_t ch) {
@@ -48,6 +71,8 @@ static int readpkt(struct k_data *kd, UCHAR *p, int len) {
 
     while (1) {
         x = duart_rx_byte();
+	if (x < 0) return -1;
+	
         c = (kd->parity) ? (UCHAR)(x & 0x7f) : (UCHAR)(x & 0xff);
 
         if (!flag && c != kd->r_soh)
@@ -95,6 +120,16 @@ static int writefile(struct k_data *kd, UCHAR *s, int n) {
     (void)kd;
     memcpy(rx_cur_ptr, s, (size_t)n);
     rx_cur_ptr += n;
+    rx_dot_accum += (uint32_t)n;
+    while (rx_dot_accum >= 2048UL) {
+        rx_dot_accum -= 2048UL;
+        console_only_putchar('.');
+        if (++rx_dot_col >= 64U) {
+            rx_dot_col = 0;
+            console_only_putchar('\r');
+            console_only_putchar('\n');
+        }
+    }
     return X_OK;
 }
 
@@ -112,7 +147,11 @@ uint32_t kermit_receive(uint32_t dest_addr, char *filename_out, uint32_t max_nam
     rx_cur_ptr   = rx_start_ptr;
     if (filename_out && max_name_len > 0) filename_out[0] = '\0';
 
+    rx_dot_accum = 0; 
+    rx_dot_col = 0; 
+    rx_aborted = false;    
     memset(&k, 0, sizeof(k));
+    
     memset(&response, 0, sizeof(response));
 
     k.xfermode = 1;

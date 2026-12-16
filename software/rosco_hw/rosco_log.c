@@ -1,4 +1,3 @@
-
 #include "rosco_log.h"
 #include "rosco_rtc_ee.h"
 
@@ -33,6 +32,8 @@ void rlog_load_config(uint16_t *count, uint16_t *period_s) {
     }
 
     *count = (uint16_t)(((uint16_t)hdr[2] << 8) | hdr[3]);
+    if (*count > RLOG_MAX_RECS) *count = RLOG_MAX_RECS;
+
     if (period_s) {
         uint16_t p = (uint16_t)(((uint16_t)hdr[4] << 8) | hdr[5]);
         *period_s = (p >= 1 && p <= 3600) ? p : RLOG_DEFAULT_PERIOD;
@@ -53,17 +54,23 @@ bool rlog_append(uint16_t *count, const rlog_record_t *rec) {
     uint16_t slot = (uint16_t)(*count % RLOG_MAX_RECS);
     uint16_t addr = (uint16_t)(RLOG_DATA_BASE + (slot * RLOG_REC_SIZE));
 
+    /* Pack Y(6), M(4), D(5), h(5), m(6), s(6) into 32 bits */
+    uint32_t ts = (((uint32_t)(rec->year    & 0x3F)) << 26) |
+                  (((uint32_t)(rec->month   & 0x0F)) << 22) |
+                  (((uint32_t)(rec->day     & 0x1F)) << 17) |
+                  (((uint32_t)(rec->hours   & 0x1F)) << 12) |
+                  (((uint32_t)(rec->minutes & 0x3F)) <<  6) |
+                  (((uint32_t)(rec->seconds & 0x3F)) <<  0);
+
     uint8_t raw[RLOG_REC_SIZE];
-    raw[0] = rec->year;
-    raw[1] = rec->month;
-    raw[2] = rec->day;
-    raw[3] = rec->hours;
-    raw[4] = rec->minutes;
-    raw[5] = rec->seconds;
-    raw[6] = (uint8_t)((uint16_t)rec->temp_tenths >> 8);
-    raw[7] = (uint8_t)((uint16_t)rec->temp_tenths & 0xFF);
-    raw[8] = rec->switches;
-    raw[9] = rec->trigger;
+    raw[0] = (uint8_t)(ts >> 24);
+    raw[1] = (uint8_t)(ts >> 16);
+    raw[2] = (uint8_t)(ts >>  8);
+    raw[3] = (uint8_t)(ts >>  0);
+    raw[4] = (uint8_t)((uint16_t)rec->temp_tenths >> 8);
+    raw[5] = (uint8_t)((uint16_t)rec->temp_tenths & 0xFF);
+    raw[6] = rec->switches;
+    raw[7] = (uint8_t)(rec->trigger & 0x0F); /* Upper 4 bits spare (0) */
 
     if (!rlog_write_bytes(addr, raw, RLOG_REC_SIZE)) {
         return false;
@@ -81,17 +88,22 @@ bool rlog_read_record(uint16_t idx, rlog_record_t *rec_out) {
     if (!ee24_read_bytes(addr, raw, RLOG_REC_SIZE)) {
         return false;
     }
-    if (raw[0] == 0xFF) return false;
 
-    rec_out->year        = raw[0];
-    rec_out->month       = raw[1];
-    rec_out->day         = raw[2];
-    rec_out->hours       = raw[3];
-    rec_out->minutes     = raw[4];
-    rec_out->seconds     = raw[5];
-    rec_out->temp_tenths = (int16_t)(((uint16_t)raw[6] << 8) | raw[7]);
-    rec_out->switches    = raw[8];
-    rec_out->trigger     = raw[9];
+    uint32_t ts = ((uint32_t)raw[0] << 24) |
+                  ((uint32_t)raw[1] << 16) |
+                  ((uint32_t)raw[2] <<  8) |
+                  ((uint32_t)raw[3] <<  0);
+    if (ts == 0xFFFFFFFFUL) return false;
+
+    rec_out->year        = (uint8_t)((ts >> 26) & 0x3F);
+    rec_out->month       = (uint8_t)((ts >> 22) & 0x0F);
+    rec_out->day         = (uint8_t)((ts >> 17) & 0x1F);
+    rec_out->hours       = (uint8_t)((ts >> 12) & 0x1F);
+    rec_out->minutes     = (uint8_t)((ts >>  6) & 0x3F);
+    rec_out->seconds     = (uint8_t)((ts >>  0) & 0x3F);
+    rec_out->temp_tenths = (int16_t)(((uint16_t)raw[4] << 8) | raw[5]);
+    rec_out->switches    = raw[6];
+    rec_out->trigger     = (uint8_t)(raw[7] & 0x0F);
     return true;
 }
 

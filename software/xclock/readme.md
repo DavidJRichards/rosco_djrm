@@ -55,7 +55,7 @@
 
 ## 4. Data Logging & 24C32 EEPROM Storage
 
-* **Startup Seeding:** On launch, `xclock` reads existing records from the 24C32 EEPROM (`RLOG` format, up to **408** 10-byte slots) into RAM so historical data from `memmon`'s `logger` or earlier `xclock` runs appears immediately.
+* **Startup Seeding:** On launch, `xclock` reads existing records from the 24C32 EEPROM (`RLOG` format, up to **511** 8-byte slots) into RAM so historical data from `memmon`'s `logger` or earlier `xclock` runs appears immediately.
 * **Sampling Cadence:** Temperature is sampled automatically at the configured EEPROM period (default **`10 s`**, shared with `logger` at EEPROM address `0x0004`) right after presenting the current second's frame so the 800 ms 1-Wire conversion never causes the clock hands to stutter.
 * **EEPROM Wear Protection:** EEPROM writes default to **`EE:OFF`** at startup (updating RAM graphs/lists live without wearing EEPROM cells). Press **`[L]`** to enable **`EE:ON`** whenever you want samples saved across power cycles.
 

@@ -23,7 +23,9 @@ $(info NOTE: Using ROSCO_M68K_DIR libs in: $(ROSCO_M68K_DIR))
 endif
 
 -include $(ROSCO_M68K_DIR)/code/software/software.mk
-EXTRA_CFLAGS=-O2 -fsigned-char -Wno-missing-field-initializers -Wno-pedantic -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough
+#EXTRA_CFLAGS=-O2 -fsigned-char -Wno-missing-field-initializers -Wno-pedantic -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough
+EXTRA_CFLAGS=-O1 -fsigned-char -Wno-missing-field-initializers -Wno-pedantic -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough
+
 
 EXTRA_CFLAGS += -I$(KERM_INC) -DNODEBUG -DRECVONLY -DNO_CTRLC -DSTATIC=static \
                 -D"debug(...)=((void)0)" -DDB_MSG=0 -DDB_LOG=0 -DDB_CHR=0 -DDB_PKT=0 \
@@ -32,23 +34,24 @@ EXTRA_CFLAGS += -I$(KERM_INC) -DNODEBUG -DRECVONLY -DNO_CTRLC -DSTATIC=static \
 
 EXTRA_CFLAGS += -I$(XOSERA_DIR)
 
+# Keep memmon at -O1 for .rodata/ekermit stability, while compiling 1-Wire bit-banging at -O2
+rosco_ds18b20.o: EXTRA_CFLAGS += -O2
+
+
 EXTRA_LIBS=-leasy68k -lsdfat
 
-SERIAL = /dev/tty.usbserial-2130
-BAUD   = 115200
+PORT     := /dev/cu.usbserial-2130
+BAUD     := 115200
+SEND_CMD := ../tools/send_serial_cmd.py
+.PHONY: sd upload term
 
-.PHONY: upload sd-upload term
+sd: $(PROGRAM).bin
+	python3 $(SEND_CMD) $(PORT) "rxs" 5
+	@sleep 0.4
+	kermit -i -l $(PORT) -b $(BAUD) -s $(PROGRAM).bin
 
-# Transfer straight to RAM (0x80000) via ROM bootloader and run immediately
-upload: $(BINARY)
-	kermit -i -l $(SERIAL) -b $(BAUD) -s $(BINARY) 
-
-# Save to SD card via roscoOS shell without running
-sd-upload: $(BINARY)
-	kermit -l $(SERIAL) -b $(BAUD) \
-		-C "output kermit $(BINARY)\13" \
-		-C "pause 1" \
-		-i -s $(BINARY) 
+upload: $(PROGRAM).bin
+	kermit -i -l $(PORT) -b $(BAUD) -s $(PROGRAM).bin
 
 term:
-	kermit -l $(SERIAL) -b $(BAUD) -c
+	kermit -i -l $(PORT) -b $(BAUD) -c

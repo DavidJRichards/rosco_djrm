@@ -54,7 +54,7 @@ static void update_leds(uint16_t count, bool count_mode) {
 
 static bool log_sample(uint16_t *count, uint8_t trig, bool count_mode) {
     if (*count >= RLOG_MAX_RECS) {
-        e68Println("  [WARN] EEPROM log full (408/408). Press [c] to clear.");
+        e68Println("  [WARN] EEPROM log full (511/511). Press [c] to clear.");
         return false;
     }
 
@@ -201,7 +201,7 @@ void cmd_logger(void) {
 
     log_str("24C32 EEPROM Log  : ");
     print_dec_u16(record_count);
-    log_str(" / 408 slots | Period: ");
+    log_str(" / 511 slots | Period: ");
     print_dec_u16(period_sec);
     e68Println(" seconds");
     e68Println("Keys: [m] Manual  [+] +5s  [-] -5s  [p] Preset  [l] LED mode");
@@ -254,7 +254,7 @@ void cmd_logger(void) {
                 record_count = 0;
                 (void)rlog_save_count(0);
                 update_leds(0, led_count_mode);
-                e68Println("  EEPROM log cleared (0 / 408).");
+                e68Println("  EEPROM log cleared (0 / 511).");
             }
         }
 

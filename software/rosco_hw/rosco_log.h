@@ -5,11 +5,11 @@
 #include <stdint.h>
 
 #define RLOG_MAGIC_0        0x52  /* 'R' */
-#define RLOG_MAGIC_1        0x32  /* '2' */
+#define RLOG_MAGIC_1        0x33  /* '3' (8-byte packed format) */
 #define RLOG_HDR_ADDR       0x0000
 #define RLOG_DATA_BASE      0x0008
-#define RLOG_REC_SIZE       10
-#define RLOG_MAX_RECS       408
+#define RLOG_REC_SIZE       8
+#define RLOG_MAX_RECS       511
 #define RLOG_DEFAULT_PERIOD 10
 
 #define RLOG_TRIG_BOOT      0

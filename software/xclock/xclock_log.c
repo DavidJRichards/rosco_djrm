@@ -65,10 +65,21 @@ static void calc_min_max(uint16_t start_idx, uint16_t n, int16_t *min_t, int16_t
         if (v < lo) lo = v;
         if (v > hi) hi = v;
     }
-    if ((hi - lo) < 10) {
-        lo = (int16_t)(lo - 5);
-        hi = (int16_t)(hi + 5);
+
+    /* Enforce at least a 4.0 C (40 tenths) vertical span so minor room drift stays calm */
+    int16_t min_span = 40;
+    if ((hi - lo) < min_span) {
+        int16_t mid = (int16_t)((lo + hi) / 2);
+        /* Snap midpoint to nearest whole degree (multiple of 10 tenths) */
+        mid = (int16_t)(((mid + (mid >= 0 ? 5 : -5)) / 10) * 10);
+        lo = (int16_t)(mid - (min_span / 2));
+        hi = (int16_t)(mid + (min_span / 2));
+    } else {
+        /* Pad outward to clean whole-degree boundaries */
+        lo = (int16_t)((lo / 10) * 10 - (lo < 0 ? 10 : 0));
+        hi = (int16_t)(((hi + 9) / 10) * 10);
     }
+
     *min_t = lo;
     *max_t = hi;
 }
@@ -129,9 +140,9 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
     gfx_draw_rect(6, 6, 308, 228, COL_CYAN);
 
     char hdr[48];
-    snprintf(hdr, sizeof(hdr), "TEMP LOG (%u)  PER:%us  EE:%s(%u/408)",
+    snprintf(hdr, sizeof(hdr), "TEMP LOG (%u)  PER:%us  EE:%s(%u/%u)",
              (unsigned)hist_len, (unsigned)period_s,
-             ee_logging ? "ON" : "OFF", (unsigned)ee_count);
+             ee_logging ? "ON" : "OFF", (unsigned)ee_count, RLOG_MAX_RECS);
     gfx_draw_str_5x7(12, 12, hdr, COL_YELLOW, 0xFF, 1);
 
     /* Left Graph Box: x=12..192 (180w), y=28..188 (160h) */
