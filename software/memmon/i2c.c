@@ -7,6 +7,7 @@
 #include "rosco_i2c.h"
 #include "rosco_rtc_ee.h"
 #include "rosco_ds18b20.h"
+#include "rosco_delay.h"
 
 #define ROM_LEN     8
 #define I2C_BUF_LEN 32
@@ -129,6 +130,8 @@ void cmd_ee24(char *args) {
 void cmd_temp(void) {
     if (!check_exp_board()) return;
     int16_t tenths = 0;
+	rdelay_calibrate();
+	ri2c_init();
     if (!ds18b20_read_temp_tenths(&tenths)) {
         e68Println("DS18B20 read failed.");
         return;
@@ -146,8 +149,23 @@ void cmd_temp(void) {
     e68Println(" C");
 }
 
+#if 0
 void cmd_owid(void) {
     if (!check_exp_board()) return;
+    rdelay_calibrate();
+    uint8_t rom[ROM_LEN] = {0};
+    bool ok = ds18b20_read_rom(rom);
+    e68Print("scale="); print_hex8((uint8_t)rdelay_scale_x16); e68Print(" ROM: ");
+    for (uint8_t i = 0; i < ROM_LEN; i++) {
+        print_hex8(rom[i]);
+        print_char(' ');
+    }
+    e68Println(ok ? "[CRC OK]" : "[CRC/PRESENCE FAIL]");
+}
+#else
+void cmd_owid(void) {
+    if (!check_exp_board()) return;
+    rdelay_calibrate();
     uint8_t rom[ROM_LEN];
     if (!ds18b20_read_rom(rom)) {
         e68Println("DS18B20 ROM read failed.");
@@ -159,3 +177,4 @@ void cmd_owid(void) {
     }
     e68Println("[CRC OK]");
 }
+#endif

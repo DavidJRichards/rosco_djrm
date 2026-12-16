@@ -140,7 +140,7 @@ tsr_irq2_isr:
 
     addq.l  #1, ST_RTC_CNT(%a0)
     move.l  ST_RTC_CNT(%a0), RTC_CNT_RAM
-    move.b  #55, ST_REARM_CNT(%a0)      | Cooldown 550 ms (past 500 ms low phase)
+    move.b  #120, ST_REARM_CNT(%a0)      | Cooldown 600 ms @ 200Hz (past 500 ms low phase)
 
     move.b  #0x00, DUART_OPCR           | Keep OP0..OP7 in GPIO mode after chain-load
     eor.b   #1, ST_LED_STATE(%a0)
@@ -152,7 +152,7 @@ tsr_irq2_isr:
 
 .irq2_done:
     movea.l (%sp)+, %a0
-    ori.w   #0x0200, (%sp)              | Mask IRQ2 until 550 ms cooldown expires
+    ori.w   #0x0200, (%sp)              | Mask IRQ2 until 600 ms cooldown expires
     rte
 
 | ----------------------------------------------------------------------------

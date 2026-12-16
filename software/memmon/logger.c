@@ -168,7 +168,8 @@ void cmd_logger(void) {
     bool log_on_sw = true;
 
     rpar_init();
-    ri2c_init();
+	rdelay_calibrate();
+	ri2c_init();
     ds1307_set_sqw(true);
 
     uint8_t sw_prev = rpar_read_a();

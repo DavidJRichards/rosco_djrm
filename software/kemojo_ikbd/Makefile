@@ -6,22 +6,22 @@ EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
 
 include $(XOSERA_M68K_API)/common_xosera_m68k.mk
 
-SERIAL = /dev/tty.usbserial-2130
-BAUD   = 115200
+PORT     ?= /dev/cu.usbserial-2130
+BAUD     ?= 115200
+SEND_CMD ?= ../tools/send_serial_cmd.py
 
-.PHONY: upload sd-upload term
+.PHONY: sd upload term
 
-# Transfer straight to RAM (0x80000) via ROM bootloader and run immediately
-upload: $(BINARY)
-	kermit -i -l $(SERIAL) -b $(BAUD) -s $(BINARY)
+roscode1.bin: $(PROGRAM).bin
+	cp -f $(PROGRAM).bin roscode1.bin
 
-# Save to SD card via roscoOS shell without running
-sd-upload: $(BINARY)
-	kermit -l $(SERIAL) -b $(BAUD) \
-		-C "output kermit $(BINARY)\13" \
-		-C "pause 1" \
-		-i -s $(BINARY) \
-		-c
+sd: roscode1.bin
+	python3 $(SEND_CMD) $(PORT) "rxs" 5
+	@sleep 0.4
+	kermit -i -l $(PORT) -b $(BAUD) -s roscode1.bin
+
+upload: roscode1.bin
+	kermit -i -l $(PORT) -b $(BAUD) -s roscode1.bin
 
 term:
-	kermit -l $(SERIAL) -b $(BAUD) -c
+	kermit -i -l $(PORT) -b $(BAUD) -c

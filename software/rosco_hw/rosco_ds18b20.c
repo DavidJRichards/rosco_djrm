@@ -15,16 +15,24 @@ static void ow_delay_us(uint32_t us) {
     rdelay_us(us);
 }
 
+static uint32_t saved_ow_cacr = 0;
+
 static inline uint16_t ow_irq_save(void) {
     uint16_t sr;
     __asm__ volatile ("move.w %%sr, %0\n\tori.w #0x0700, %%sr" : "=d"(sr) : : "cc");
+#if defined(__mc68030__)
+    uint32_t zero = 0;
+    __asm__ volatile ("movec %%cacr, %0\n\tmovec %1, %%cacr" : "=d"(saved_ow_cacr) : "d"(zero));
+#endif
     return sr;
 }
 
 static inline void ow_irq_restore(uint16_t sr) {
+#if defined(__mc68030__)
+    __asm__ volatile ("movec %0, %%cacr" : : "d"(saved_ow_cacr));
+#endif
     __asm__ volatile ("move.w %0, %%sr" : : "d"(sr) : "cc");
 }
-
 #if 1
 static bool ow_reset(void) {
     uint16_t sr = ow_irq_save();
