@@ -261,7 +261,10 @@ void kmain(void) {
             }
             if (render_md == 1) {
                 for (uint8_t i = 0; i < m->num_verts; i++) {
-                    gfx_fill_circle(sx[i], sy[i], 3, (sz[i] < 0) ? COL_WHITE : COL_GRAY);
+                    if (sz[i] <= 0) gfx_fill_circle(sx[i], sy[i], 3, COL_GRAY);
+                }
+                for (uint8_t i = 0; i < m->num_verts; i++) {
+                    if (sz[i] > 0)  gfx_fill_circle(sx[i], sy[i], 3, COL_WHITE);
                 }
             }
         }
