@@ -76,3 +76,5 @@ Software/back*
 *.abs
 
 software copy/*
+software/docs/
+**/docs/

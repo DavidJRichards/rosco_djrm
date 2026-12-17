@@ -1,0 +1,8 @@
+@INCLUDE               = ../Doxyfile
+PROJECT_NAME           = "x3d — 3D Rotating Polyhedra Demo"
+PROJECT_BRIEF          = "320x240 4-bpp Fixed-Point 3D Wireframe, Depth-Cued Vertices & Solid Renderer"
+INPUT                  = . README.md
+FILE_PATTERNS          = *.c *.h *.md
+EXCLUDE_SYMLINKS       = NO
+USE_MDFILE_AS_MAINPAGE = README.md
+OUTPUT_DIRECTORY       = docs/doxygen

@@ -1,0 +1,8 @@
+@INCLUDE               = ../Doxyfile
+PROJECT_NAME           = "memmon — rosco_m68k Monitor & Logger"
+PROJECT_BRIEF          = "68030 Machine Monitor, E-Kermit SD Loader, Vidmode & EEPROM Logger"
+INPUT                  = . readme.md debug.md
+FILE_PATTERNS          = *.c *.h *.md
+EXCLUDE_SYMLINKS       = NO
+USE_MDFILE_AS_MAINPAGE = readme.md
+OUTPUT_DIRECTORY       = docs/doxygen

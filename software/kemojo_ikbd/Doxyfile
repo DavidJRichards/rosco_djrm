@@ -1,0 +1,8 @@
+@INCLUDE               = ../Doxyfile
+PROJECT_NAME           = "kemojo_ikbd — Resident IKBD & 1Hz RTC IRQ2 TSR"
+PROJECT_BRIEF          = "Position-Independent 68000-68030 Resident Keyboard Driver & 1Hz IRQ2 LED Heartbeat"
+INPUT                  = . README.md
+FILE_PATTERNS          = *.c *.h *.S *.s *.md
+EXCLUDE_SYMLINKS       = NO
+USE_MDFILE_AS_MAINPAGE = README.md
+OUTPUT_DIRECTORY       = docs/doxygen

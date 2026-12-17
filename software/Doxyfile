@@ -1,0 +1,60 @@
+# Doxyfile for rosco_djrm/software (68030 + Xosera + Expansion Board)
+
+PROJECT_NAME           = "rosco_djrm Software Suite"
+PROJECT_BRIEF          = "rosco_m68k Classic v2 (68030) Monitor, Xosera Clock/Logger, 3D Demo & IKBD TSR"
+OUTPUT_DIRECTORY       = docs/doxygen
+CREATE_SUBDIRS         = NO
+OPTIMIZE_OUTPUT_FOR_C  = YES
+
+# Input paths & symlink deduplication
+INPUT                  = . \
+                         rosco_hw \
+                         memmon \
+                         xclock \
+                         x3d \
+                         kemojo_ikbd \
+                         tools
+FILE_PATTERNS          = *.c *.h *.S *.s *.md *.py
+RECURSIVE              = NO
+EXCLUDE_SYMLINKS       = YES
+USE_MDFILE_AS_MAINPAGE = gfx_guide.md
+
+# Extract all C functions, statics, structs, and macros even without Doxygen comments
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_CLASSES  = YES
+
+# Source code browser & cross-references
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+
+# Full Call Graphs, Caller Graphs & Include Trees (requires Graphviz 'dot')
+HAVE_DOT               = YES
+DOT_NUM_THREADS        = 4
+CALL_GRAPH             = YES
+CALLER_GRAPH           = YES
+INCLUDE_GRAPH          = YES
+INCLUDED_BY_GRAPH      = YES
+DIRECTORY_GRAPH        = YES
+COLLABORATION_GRAPH    = YES
+GRAPHICAL_HIERARCHY    = YES
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES
+DOT_GRAPH_MAX_NODES    = 100
+MAX_DOT_GRAPH_DEPTH    = 0
+
+# Preprocessor settings for 68030 target headers
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+PREDEFINED             = __mc68030__=1 \
+                         ROSCO_M68K=1
+
+# HTML output settings (skip LaTeX)
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+GENERATE_TREEVIEW      = YES
+SEARCHENGINE           = YES
+GENERATE_LATEX         = NO
