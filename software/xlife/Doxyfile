@@ -1,0 +1,8 @@
+@INCLUDE               = ../Doxyfile
+PROJECT_NAME           = "xlife — Conway's Game of Life & Editor"
+PROJECT_BRIEF          = "320x240 4-bpp Xosera Cellular Automaton, Pattern Library & SD Editor"
+INPUT                  = . README.md
+FILE_PATTERNS          = *.c *.h *.md
+EXCLUDE_SYMLINKS       = NO
+USE_MDFILE_AS_MAINPAGE = README.md
+OUTPUT_DIRECTORY       = docs/doxygen
