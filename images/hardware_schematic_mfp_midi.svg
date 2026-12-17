@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 920" width="1400" height="920" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">
+  <defs>
+    <style>
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #58a6ff; stroke-width: 2; rx: 6; }
+      .box-pld { fill: #161b22; stroke: #3fb950; stroke-width: 2; rx: 6; }
+      .box-midi { fill: #161b22; stroke: #d29922; stroke-width: 2; rx: 6; }
+      .title { fill: #f0f6fc; font-weight: bold; font-size: 14px; }
+      .sub { fill: #8b949e; font-size: 11px; }
+      .pin { fill: #c9d1d9; font-size: 11px; }
+      .wire { stroke: #79c0ff; stroke-width: 1.6; fill: none; }
+      .wire-clk { stroke: #3fb950; stroke-width: 1.6; fill: none; }
+      .wire-midi { stroke: #d29922; stroke-width: 1.6; fill: none; }
+      .lbl { fill: #79c0ff; font-size: 10px; }
+      .lbl-clk { fill: #3fb950; font-size: 10px; }
+    </style>
+  </defs>
+
+  <!-- Background -->
+  <rect class="bg" x="0" y="0" width="980" height="620" />
+  <text class="title" x="20" y="28">rosco_m68k Expansion Board #2 — MC68901 MFP + MC6850 MIDI ACIA (ATF22V10C)</text>
+
+  <!-- JP3 CONNECTOR -->
+  <rect class="box" x="20" y="50" width="175" height="540" />
+  <text class="title" x="35" y="75">Motherboard JP3</text>
+  <text class="sub" x="35" y="92">(Rev 2 Expansion Bus)</text>
+
+  <text class="pin" x="32" y="122">Pin 16  /IOS (IOSEL)</text>
+  <text class="pin" x="32" y="144">Pin 47  /AS</text>
+  <text class="pin" x="32" y="166">Pin 32  /LDS</text>
+  <text class="pin" x="32" y="188">Pin 59  R/W</text>
+  <text class="pin" x="32" y="210">Pin 13  A7</text>
+  <text class="pin" x="32" y="232">Pin 11  A6</text>
+  <text class="pin" x="32" y="254">Pin 9   A5</text>
+  <text class="pin" x="32" y="276">Pin 7   A4</text>
+  <text class="pin" x="32" y="298">Pin 5   A3</text>
+  <text class="pin" x="32" y="320">Pin 3   A2</text>
+  <text class="pin" x="32" y="342">Pin 1   A1</text>
+
+  <text class="pin" x="32" y="382">Pins 20,22,24 FC0..2</text>
+  <text class="sub" x="32" y="397">(3x 1N4148 + 4k7 -&gt; FC_ALL)</text>
+
+  <text class="pin" x="32" y="438">Pin 57  /DTACK (Open-Drain)</text>
+  <text class="pin" x="32" y="468">Pin 26  /IRQ5</text>
+  <text class="pin" x="32" y="498">Pin 30  /IRQ6 (Opt)</text>
+  <text class="pin" x="32" y="528">Pin 36  /RESET</text>
+  <text class="pin" x="32" y="558">Pins 61..54 D0..D7</text>
+  <text class="pin" x="32" y="580">Pin 2/6 +5V / GND</text>
+
+  <!-- 4.000 MHz OSCILLATOR -->
+  <rect class="box-pld" x="245" y="50" width="175" height="56" />
+  <text class="title" x="260" y="73">4.000 MHz OSC</text>
+  <text class="sub" x="260" y="91">TTL Canned Oscillator</text>
+  <path class="wire-clk" d="M 332 106 L 332 135" />
+  <text class="lbl-clk" x="340" y="125">CLK_4M -&gt; Pin 1</text>
+
+  <!-- ATF22V10C PLD -->
+  <rect class="box-pld" x="235" y="135" width="215" height="315" />
+  <text class="title" x="252" y="160">U1: ATF22V10C</text>
+  <text class="sub" x="252" y="177">rosco_22v10_mfp (DIP-24)</text>
+
+  <text class="pin" x="245" y="204">1:CLK_4M      23:SPARE_OUT</text>
+  <text class="pin" x="245" y="224">2:/IOSEL      22:/SPARE_CS</text>
+  <text class="pin" x="245" y="244">3:/AS         21:DSACK0(OD)</text>
+  <text class="pin" x="245" y="264">4:/LDS        20:ACIA_E</text>
+  <text class="pin" x="245" y="284">5..11:A7..A1  19:/ACIA_CS</text>
+  <text class="pin" x="245" y="304">13:FC_ALL     18:/MFP_IACK</text>
+  <text class="pin" x="245" y="324">              17:/MFP_CS</text>
+  <text class="pin" x="245" y="344">              16:Q2 (500kHz)</text>
+  <text class="pin" x="245" y="364">              15:Q1 (1.0MHz)</text>
+  <text class="pin" x="245" y="384">              14:Q0 (2.0MHz)</text>
+
+  <text class="sub" x="245" y="416">MFP : $F00061..$F0008F</text>
+  <text class="sub" x="245" y="433">ACIA: $F00091..$F00093</text>
+
+  <!-- JP3 to PLD Wires -->
+  <path class="wire" d="M 195 230 L 235 230" />
+  <text class="lbl" x="197" y="222">Bus/Addr</text>
+  <path class="wire" d="M 195 382 L 235 304" />
+  <text class="lbl" x="197" y="362">FC_ALL</text>
+
+  <!-- DSACK0 Diode Wire -->
+  <path class="wire" d="M 235 244 L 215 244 L 215 438 L 195 438" />
+  <text class="lbl" x="200" y="430">1N4148</text>
+
+  <!-- MC68901 MFP -->
+  <rect class="box" x="515" y="50" width="235" height="255" />
+  <text class="title" x="530" y="75">U2: MC68901 MFP</text>
+  <text class="sub" x="530" y="92">PLCC-52 ($00F00061..$00F0008F)</text>
+
+  <text class="pin" x="528" y="120">/CS   &lt;- PLD Pin 17 (/MFP_CS)</text>
+  <text class="pin" x="528" y="140">/IACK &lt;- PLD Pin 18 (/MFP_IACK)</text>
+  <text class="pin" x="528" y="160">XTAL1 &lt;- PLD Pin 14 (2.000 MHz)</text>
+  <text class="pin" x="528" y="180">RS1..5 &lt;- A1..A5 | /DS &lt;- /LDS</text>
+  <text class="pin" x="528" y="200">/DTACK -&gt; JP3 Pin 57 (Native OD)</text>
+  <text class="pin" x="528" y="220">/IRQ   -&gt; JP3 Pin 26 (/IRQ5)</text>
+  <text class="pin" x="528" y="245">I0..I7 : 8-Bit GPIO / Edge IRQs</text>
+  <text class="pin" x="528" y="265">TA..TD : 4 Hardware Timers</text>
+  <text class="pin" x="528" y="285">SI/SO  : Aux Full-Duplex USART</text>
+
+  <!-- PLD to MFP Wires -->
+  <path class="wire" d="M 450 324 L 480 324 L 480 120 L 515 120" />
+  <path class="wire" d="M 450 304 L 490 304 L 490 140 L 515 140" />
+  <path class="wire-clk" d="M 450 384 L 500 384 L 500 160 L 515 160" />
+
+  <!-- MC6850 ACIA -->
+  <rect class="box-midi" x="515" y="335" width="235" height="175" />
+  <text class="title" x="530" y="360">U3: MC6850 ACIA</text>
+  <text class="sub" x="530" y="377">DIP-24 ($00F00091..$00F00093)</text>
+
+  <text class="pin" x="528" y="405">/CS2   &lt;- PLD Pin 19 (/ACIA_CS)</text>
+  <text class="pin" x="528" y="425">E      &lt;- PLD Pin 20 (ACIA_E)</text>
+  <text class="pin" x="528" y="445">Tx/RxC &lt;- PLD Pin 16 (500.0 kHz)</text>
+  <text class="pin" x="528" y="465">RS     &lt;- A1 (/16 = 31,250 bps)</text>
+  <text class="pin" x="528" y="485">/IRQ   -&gt; MFP I0 or JP3 /IRQ6</text>
+
+  <!-- PLD to ACIA Wires -->
+  <path class="wire" d="M 450 284 L 470 284 L 470 405 L 515 405" />
+  <path class="wire" d="M 450 264 L 462 264 L 462 425 L 515 425" />
+  <path class="wire-clk" d="M 450 344 L 455 344 L 455 445 L 515 445" />
+
+  <!-- MIDI DIN-5 INTERFACE -->
+  <rect class="box-midi" x="785" y="335" width="175" height="175" />
+  <text class="title" x="800" y="360">MIDI DIN-5 I/O</text>
+  <text class="sub" x="800" y="377">Atari ST Compatible</text>
+
+  <text class="pin" x="798" y="405">MIDI IN (6N138 Opto)</text>
+  <text class="sub" x="798" y="420">220R + 1N4148 -&gt; RxD</text>
+
+  <text class="pin" x="798" y="450">MIDI OUT (74HCT14)</text>
+  <text class="sub" x="798" y="465">TxD -&gt; 2x Inv -&gt; 220R</text>
+
+  <text class="pin" x="798" y="492">MIDI THRU (74HCT14)</text>
+
+  <path class="wire-midi" d="M 750 415 L 785 415" />
+  <path class="wire-midi" d="M 750 455 L 785 455" />
+
+  <!-- SHARED DATA / RESET BUS FOOTER -->
+  <rect class="box" x="235" y="535" width="725" height="55" />
+  <text class="pin" x="250" y="558">Shared Bus Lines (JP3 -&gt; U2 MC68901 &amp; U3 MC6850):  D0..D7 (Pins 61,63,64,62,60,58,56,54), R/W (Pin 59), /RESET (Pin 36)</text>
+  <text class="sub" x="250" y="577">Decoupling: 100nF ceramic capacitors at VCC pins of U1, U2, U3, 6N138, 74HCT14, and 4.000 MHz oscillator</text>
+</svg>

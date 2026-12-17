@@ -1,0 +1,78 @@
+Name     rosco_22v10_mfp ;
+PartNo   ATF22V10C ;
+Date     2026-12-17 ;
+Revision 02 ;
+Designer AI Collaborator djrm ;
+Company  Open Source ;
+Assembly MFP + MIDI Expansion Board ;
+Location Motherboard JP3 ;
+Device   G22V10 ;
+
+/* ========================================================================= */
+/* Inputs: 4.000 MHz Oscillator + JP3 Bus Control & Address Lines            */
+/* ========================================================================= */
+PIN 1  = CLK_4M;     /* 4.000 MHz canned oscillator (clocks registered divider) */
+PIN 2  = IOSEL;      /* JP3 Pin 16 (/IOS)                                       */
+PIN 3  = AS;         /* JP3 Pin 47 (/AS)                                        */
+PIN 4  = LDS;        /* JP3 Pin 32 (/LDS, Active-Low -> A0 = 1)                 */
+PIN 5  = A7;         /* JP3 Pin 13 (Address Line 7)                             */
+PIN 6  = A6;         /* JP3 Pin 11 (Address Line 6)                             */
+PIN 7  = A5;         /* JP3 Pin 9  (Address Line 5)                             */
+PIN 8  = A4;         /* JP3 Pin 7  (Address Line 4)                             */
+PIN 9  = A3;         /* JP3 Pin 5  (Address Line 3 / IACK IRQ bit 2)            */
+PIN 10 = A2;         /* JP3 Pin 3  (Address Line 2 / IACK IRQ bit 1)            */
+PIN 11 = A1;         /* JP3 Pin 1  (Address Line 1 / IACK IRQ bit 0 / ACIA RS)  */
+PIN 13 = FC_ALL;     /* Diode-AND of FC2, FC1, FC0 (JP3 Pins 24, 22, 20)        */
+
+/* ========================================================================= */
+/* Outputs: Clock Dividers, Chip Selects, ACIA E-Clock & /DSACK0 (10 Pins)   */
+/* ========================================================================= */
+PIN 14 = Q0;         /* 2.000 MHz clock out (to MC68901 XTAL1 / timer clock)    */
+PIN 15 = Q1;         /* 1.000 MHz internal divider bit                          */
+PIN 16 = Q2;         /* 500.000 kHz MIDI clock out (to MC6850 TxCLK & RxCLK)    */
+PIN 17 = MFP_CS;     /* Active-Low /CS to MC68901 ($00F00061..$00F0008F)        */
+PIN 18 = MFP_IACK;   /* Active-Low /IACK to MC68901 (IRQ5 vector cycle)         */
+PIN 19 = ACIA_CS;    /* Active-Low /CS2 to MC6850 ($00F00091..$00F00093)        */
+PIN 20 = ACIA_E;     /* Active-High E strobe to MC6850                          */
+PIN 21 = DSACK0;     /* Open-Drain /DSACK0 (via 1N4148 diode to JP3 Pin 57)     */
+PIN 22 = SPARE_CS;   /* Active-Low spare decode ($00F00095..$00F0009F)          */
+PIN 23 = SPARE_OUT;  /* Reserved expansion output                               */
+
+/* ========================================================================= */
+/* Bit Fields: Byte Address [A7..A1, !LDS] and Interrupt Level [A3..A1]      */
+/* ========================================================================= */
+FIELD io_addr  = [A7, A6, A5, A4, A3, A2, A1, !LDS];
+FIELD irq_lvl  = [A3, A2, A1];
+
+/* ========================================================================= */
+/* Synchronous 3-Bit Divide-by-8 Counter (4.000 MHz -> 2.0 MHz & 500 kHz)    */
+/* ========================================================================= */
+Q0.d = !Q0;
+Q1.d = Q1 $ Q0;
+Q2.d = Q2 $ (Q1 & Q0);
+
+/* ========================================================================= */
+/* Address & Interrupt Acknowledge Decoding                                  */
+/* ========================================================================= */
+BUS_VALID  = !IOSEL & !AS & !LDS;
+
+/* MC68901 MFP: All 24 registers ($00F00061..$00F0008F, odd bytes)          */
+SEL_MFP    = BUS_VALID & io_addr:['h'61..'h'8F];
+MFP_CS     = !SEL_MFP;
+
+/* MC68901 /IACK: CPU IACK cycle (FC_ALL=1, /AS=0) matching IRQ5 ('d'5)     */
+SEL_IACK   = FC_ALL & !AS & irq_lvl:'d'5;
+MFP_IACK   = !SEL_IACK;
+
+/* MC6850 MIDI ACIA: $00F00091 (Ctrl/Status) & $00F00093 (Tx/Rx Data)        */
+SEL_ACIA   = BUS_VALID & io_addr:['h'91..'h'93];
+ACIA_CS    = !SEL_ACIA;
+ACIA_E     = SEL_ACIA;
+
+/* Open-Drain /DSACK0: Asserted ONLY for MC6850 (MC68901 drives native /DTACK)*/
+DSACK0.oe  = SEL_ACIA;
+DSACK0     = 'b'0;
+
+/* Spare Decode ($00F00095..$00F0009F)                                       */
+SPARE_CS   = !(BUS_VALID & io_addr:['h'95..'h'9F]);
+SPARE_OUT  = 'b'1;

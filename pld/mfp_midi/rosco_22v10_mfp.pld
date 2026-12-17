@@ -1,0 +1,73 @@
+Name     rosco_22v10_mfp ;
+PartNo   ATF22V10C ;
+Date     2026-12-17 ;
+Revision 01 ;
+Designer AI Collaborator djrm ;
+Company  Open Source ;
+Assembly MFP + MIDI Expansion Board ;
+Location Motherboard JP3 ;
+Device   G22V10 ;
+
+/* ========================================================================= */
+/* Inputs: 4.000 MHz Oscillator + JP3 Bus Control & Address Lines            */
+/* ========================================================================= */
+PIN 1  = CLK_4M;     /* 4.000 MHz canned oscillator (clocks registered divider) */
+PIN 2  = IOSEL;      /* JP3 Pin 16 (/IOS)                                       */
+PIN 3  = AS;         /* JP3 Pin 47 (/AS)                                        */
+PIN 4  = LDS;        /* JP3 Pin 32 (/LDS)                                       */
+PIN 5  = RW;         /* JP3 Pin 59 (R/W)                                        */
+PIN 6  = A7;         /* JP3 Pin 13 (Gates $80-$FF vs $00-$7F)                   */
+PIN 7  = A6;         /* JP3 Pin 11 (Gates $40-$7F vs $00-$3F)                   */
+PIN 8  = A5;         /* JP3 Pin 9  (Gates $60-$7F vs $40-$5F)                   */
+PIN 9  = A3;         /* JP3 Pin 5  (IACK IRQ level bit 2)                       */
+PIN 10 = A2;         /* JP3 Pin 3  (IACK IRQ level bit 1)                       */
+PIN 11 = A1;         /* JP3 Pin 1  (IACK IRQ level bit 0 / ACIA RS)             */
+PIN 13 = FC2;        /* JP3 Pin 24 (Function Code 2; FC1/FC0 ANDed externally   */
+                     /*             or via 74HCT11 / diode-AND into FC_ALL)     */
+
+/* ========================================================================= */
+/* Outputs: Chip Selects, ACIA E-Clock, /DSACK0 & Clock Dividers (10 Pins)   */
+/* ========================================================================= */
+PIN 14 = Q0;         /* 2.000 MHz clock out (to MC68901 timer/XTAL1)            */
+PIN 15 = Q1;         /* 1.000 MHz internal divider bit                          */
+PIN 16 = Q2;         /* 500.000 kHz MIDI clock out (to MC6850 TxCLK & RxCLK)    */
+PIN 17 = MFP_CS;     /* Active-Low /CS to MC68901 Pin 35 ($00F00061..$00F0007F) */
+PIN 18 = MFP_IACK;   /* Active-Low /IACK to MC68901 Pin 39 (IRQ5 vector cycle)  */
+PIN 19 = ACIA_CS;    /* Active-Low /CS2 to MC6850 Pin 9 ($00F00081..$00F00083)  */
+PIN 20 = ACIA_E;     /* Active-High E strobe to MC6850 Pin 14                   */
+PIN 21 = DSACK0;     /* Open-Drain /DSACK0 (via 1N4148 diode to JP3 Pin 57)     */
+PIN 22 = SPARE_OUT1; /* Reserved expansion select ($00F00085..$00F0008F)        */
+PIN 23 = SPARE_OUT2; /* Reserved expansion output                               */
+
+/* ========================================================================= */
+/* Synchronous 3-Bit Divide-by-8 Counter (4.000 MHz -> 2.0 MHz & 500 kHz)    */
+/* ========================================================================= */
+Q0.d = !Q0;
+Q1.d = Q1 $ Q0;
+Q2.d = Q2 $ (Q1 & Q0);
+
+/* ========================================================================= */
+/* Address & Interrupt Acknowledge Decoding                                  */
+/* ========================================================================= */
+BUS_VALID = !IOSEL & !AS & !LDS;
+
+/* MC68901 MFP: $00F00061..$00F0007F (A7=0, A6=1, A5=1, odd bytes)           */
+SEL_MFP   = BUS_VALID & !A7 & A6 & A5;
+MFP_CS    = !SEL_MFP;
+
+/* MC68901 /IACK for IRQ5: FC2=1 (with FC1 & FC0 tied high), /AS=0, A3..1=101*/
+SEL_IACK  = FC2 & !AS & A3 & !A2 & A1;
+MFP_IACK  = !SEL_IACK;
+
+/* MC6850 MIDI ACIA: $00F00081 (Ctrl/Stat) & $00F00083 (Data) (A7=1, A6=0, A5=0) */
+SEL_ACIA  = BUS_VALID & A7 & !A6 & !A5 & !A3 & !A2;
+ACIA_CS   = !SEL_ACIA;
+ACIA_E    = SEL_ACIA;
+
+/* Open-Drain /DSACK0: Asserted ONLY for MC6850 (MC68901 drives native /DTACK)*/
+DSACK0.oe = SEL_ACIA;
+DSACK0    = 'b'0;
+
+/* Spare Decode ($00F00085..$00F0008F)                                       */
+SPARE_OUT1 = !(BUS_VALID & A7 & !A6 & !A5 & (A3 # A2));
+SPARE_OUT2 = 'b'1;

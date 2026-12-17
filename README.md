@@ -1,71 +1,123 @@
-# rosco_djrm
-![boards](images/rosco_djrm.png)
+# rosco_djrm — rosco_m68k Classic v2 (68030) Expansion Hardware & Software Suite
 
-## disasm
+![boards](./images/rosco_djrm.png)
 
-rework of [68kDissasembler](https://github.com/sarnau/68kDisassembler) for Rosco
+Hardware expansion board, ATF22V10C GAL address-decoding firmware, and bare-metal 68030 / Xosera software utilities for the **rosco_m68k Classic v2**.
 
-[readme](software/disasm/readme.md)
+---
 
-[symbols](software/disasm/symbols.md)
+## 1. Expansion Board Hardware Architecture
 
-[constants](software/disasm/constants.md)
+The expansion board connects to motherboard **JP3** (`IOSEL`, `A1`–`A6`, `/AS`, `/LDS`, `R/W`, `D0`–`D7`, `/DSACK0`) and decodes two I/O pages above the onboard XR68C681 DUART (`$00F00000`–`$00F0003F`) using two daisy-chained **ATF22V10C** PLDs:
 
-## memmon
+```text
+                      rosco_m68k JP3 Expansion Bus
+  (IOSEL, A6..A1, /AS, /LDS, R/W, D0..D7, /DSACK0, +5V, GND)
+                                   │
+                    ┌──────────────┴──────────────┐
+                    ▼                             │
+       ┌─────────────────────────┐                │
+       │   PLD #1: rosco_22v10_io│                │
+       │      (ATF22V10C)        │                │
+       ├─────────────────────────┤                │
+       │ • Decodes \$F00043..\$4F│                │
+       │ • Pre-decodes \$F0005x  │                │
+       │ • Open-drain /DSACK0    │                │
+       │   (via 1N4148 to JP3-57)│                │
+       └──┬──────────┬────────┬──┘                │
+          │          │        │                   │
+   I2C (SDA/SCL)   1-Wire   /CARD_CS              │
+   +4.7k pullups   (Pin 23) (Pin 20)              │
+          │          │        │                   │
+          ▼          ▼        ▼                   │
+   ┌────────────┐ ┌───────┐ ┌──────────────────┐  │
+   │  Tiny RTC  │ │DS18B20│ │PLD #2:           │  │
+   │ DS1307 RTC │ │ Temp  │ │rosco_22v10_par   │  │
+   │ 24C32 4KB  │ │Sensor │ │   (ATF22V10C)    │  │
+   │  EEPROM    │ └───────┘ └────┬────────┬────┘  │
+   └─────┬──────┘                │        │       │
+         │ 1 Hz SQW              ▼        ▼       │
+         └─► IRQ2         ┌──────────┐ ┌──────────┐
+                          │  Port A  │ │  Port B  │
+                          │74HCT541/ │ │74HCT541/ │
+                          │74HCT574  │ │74HCT574  │
+                          │8-In/8-Out│ │8-In/8-Out│
+                          └──────────┘ └──────────┘
+```
 
-Some handy machine code monitor type tools
+### Schematics & Prototype Photos
 
-[memmon](software/memmon/memmon.md)
+| Schematic | Prototype |
+| :---: | :---: |
+| ![schematic](images/hardware_schematic_v2.svg) | ![prototype](images/prototype.png) |
 
-[debug](software/memmon/debug.md)
+* Detailed hardware notes: **[hardware.md](hardware.md)**
 
-## exptest
+---
 
-A simple utilit using the features of the expansion, logs time and temperature to eeprom.
+## 2. Memory-Mapped I/O Register Map (`$00F00043`–`$00F00057`)
 
-[exptest](software/exptest/readme.md)
+All registers sit on **odd (lower byte) addresses** (`/LDS = 0`) and assert open-drain `/DSACK0` via PLD #1 Pin 19 (`1N4148` diode to JP3 Pin 57):
 
-Both utilities share a common library to access the expansion hardware in the rosco_hw directory.
+| Address | PLD | R/W | Function | Bit Assignments |
+| :--- | :---: | :---: | :--- | :--- |
+| **`$00F00043`** | PLD #1 | **W** | I2C & 1-Wire Open-Drain Latches | `D0`: `SDA_LATCH` (`0`=pull low, `1`=release)<br>`D1`: `SCL_LATCH` (`0`=pull low, `1`=release)<br>`D2`: `OW_LATCH` (`0`=pull low, `1`=release) |
+| **`$00F00043`** | PLD #1 | **R** | I2C Bus Line Sense | `D0`: Live `SDA` pin state<br>`D1`: Live `SCL` pin state |
+| **`$00F0004D`** | PLD #1 | **R** | Pushbutton / Direct Input Sense | `D1`: `SIGNAL_IN2` (Board button on PLD #1 Pin 11) |
+| **`$00F0004F`** | PLD #1 | **R** | Loopback & 1-Wire Bus Read | `D0`: `SDA_LATCH` readback<br>`D1`: Live `OW_DQ` pin state (DS18B20 data) |
+| **`$00F00051`** | PLD #2 | **R** | Parallel Port A Input (`74HCT541 #1`) | `D7..D0`: 8-bit buffered digital inputs / DIP switches |
+| **`$00F00053`** | PLD #2 | **W** | Parallel Port A Output (`74HCT574 #1`) | `D7..D0`: 8-bit edge-latched digital outputs / LEDs |
+| **`$00F00055`** | PLD #2 | **R** | Parallel Port B Input (`74HCT541 #2`) | `D7..D0`: 8-bit buffered digital inputs |
+| **`$00F00057`** | PLD #2 | **W** | Parallel Port B Output (`74HCT574 #2`) | `D7..D0`: 8-bit edge-latched digital outputs |
 
-[rosco_hw](software/rosco_hw)
+---
 
-## Expnsion board hardware
+## 3. GAL / PLD Equations & Pinouts
 
-### Schematic
+### PLD #1 — `rosco_22v10_io` (Bus Decode, Open-Drain I2C / 1-Wire & `/DSACK0`)
+* **Source:** [`pld/io`](pld/io) (`ATF22V10C`, Revision 27)
+* **Address Field:** `io_addr = [A6, A5, A4, A3, A2, A1, !LDS]` gated by `BUS_VALID = !IOSEL & !AS`.
+* **Key Equations:**
+  * `CARD_CS = !(MATCH_I2C # MATCH_LEDS # MATCH_SINGLE # MATCH_PAR)` — Active-low master select covering `$F00043`, `$F0004D`, `$F0004F`, and `$F00051`–`$F00057`.
+  * `DSACK0.oe = !CARD_CS; DSACK0 = 'b'0;` — Single-product-term open-drain `/DSACK0` acknowledgment covering both PLD #1 and PLD #2.
+  * `SDA_LATCH`, `SCL_LATCH`, `OW_LATCH` — Transparent D-latches clocked on `WRITE_I2C = MATCH_I2C & !RW`, driving native open-drain outputs `SDA` (Pin 21), `SCL` (Pin 22), and `OW_DQ` (Pin 23).
+  * `D0.oe = !CARD_CS & !A4 & RW; D1.oe = !CARD_CS & !A4 & RW;` — Tri-state data bus drivers active strictly during `$4x` read cycles (preventing bus contention during `$5x` parallel port reads).
 
-![schematic](images/hardware_schematic_v2.svg)
+### PLD #2 — `rosco_22v10_par` (Dual 8-Bit Parallel I/O Decode)
+* **Source:** [`pld/par`](pld/par) (`ATF22V10C`, Revision 01)
+* **Inputs:** Daisy-chained `/CARD_CS` (Pin 1) from PLD #1 Pin 20, `A4`–`A1` (Pins 2–5), and `R/W` (Pin 6).
+* **Key Equations:**
+  * `PAR_ACTIVE = !CARD_CS & A4 & !A3;`
+  * `nIN_A_OE = !(SEL_51 & RW);` — Active-low `/OE` for `74HCT541 #1` at `$00F00051`.
+  * `OUT_A_CP = !(SEL_53 & !RW);` — Rising-edge clock (`0 -> 1` at end of write cycle) for `74HCT574 #1` at `$00F00053`.
+  * `nIN_B_OE = !(SEL_55 & RW);` — Active-low `/OE` for `74HCT541 #2` at `$00F00055`.
+  * `OUT_B_CP = !(SEL_57 & !RW);` — Rising-edge clock (`0 -> 1` at end of write cycle) for `74HCT574 #2` at `$00F00057`.
 
-### Prototype 
+---
 
-![prototype](images/prototype.png)
+## 4. Shared Hardware Driver Library (`software/rosco_hw`)
 
-[hardware](hardware.md)
+All expansion utilities link against the shared driver modules in **[software/rosco_hw](software/rosco_hw)**:
 
-### pld files
+* `rosco_delay.[ch]` — CPU-speed-calibrated microsecond/millisecond delays (`8 / 12 / 16 MHz` 68030 `CACR`-safe).
+* `rosco_i2c.[ch]` — Standard-mode bit-banged I2C master (`$00F00043`).
+* `rosco_rtc_ee.[ch]` — DS1307 RTC read/write, 1 Hz `SQW` control, and AT24C32 4 KB EEPROM page/byte access.
+* `rosco_ds18b20.[ch]` — 1-Wire ROM ID & CRC-verified DS18B20 temperature conversion (`Pin 23`).
+* `rosco_log.[ch]` — Packed 8-byte (`"R3"`, **511-record**) EEPROM circular environmental logger.
+* `rosco_parallel.[ch]` & `rosco_io_irq.[ch]` — Parallel Port A/B I/O and pushbutton / `IRQ2` helpers.
 
-[io](pld/io)
+---
 
-[par](pld/par)
+## 5. Software Suite
 
-## mmu explore
-
-program to explore 68030 memory management
-
-[mmu_explore](software/mmu_explore/mmu_readme.md)
-
-[mmu_quickref](software/mmu_explore/mmu_quickref.md)
-
-## kemojo keyboard
-
-TSR program to integrate PS/2 to serial keyboard adapter into Rosco shell programs
-
-[kemojo_ikbd](software/kemojo_ikbd/readme.md)
-
-
-## xview picture viewer
-
-viewer for raw images converted using python script
-
-![woodcut](software/xview/woodcut.png)
-
-[readme](software/xview/readme.md)
+| Project | Description | Documentation |
+| :--- | :--- | :--- |
+| **`memmon`** | 68030 machine monitor with symbolic disassembler, E-Kermit SD loader (`rxs` with Xosera progress dots & IKBD `Esc` abort), Xosera `vidmode` switcher, and 511-slot EEPROM `logger` | [memmon.md](software/memmon/memmon.md) · [debug.md](software/memmon/debug.md) |
+| **`xclock`** | `320×240` `4-bpp` Xosera analog & 7-segment digital clock with DS18B20 sparkline and synchronized 511-record temperature trend graph & scrollable log viewer | [README.md](software/xclock/README.md) |
+| **`x3d`** | `320×240` `4-bpp` real-time 3D rotating polyhedra demo (Cube, Pyramid, Octahedron, Icosahedron) with wireframe, depth-cued vertices, and flat-shaded solid modes | [README.md](software/x3d/README.md) |
+| **`kemojo_ikbd`** | Position-independent resident TSR (`roscode1.bin`) integrating an Atari ST / PS/2 serial keyboard adapter (DUART Channel B @ `115200 8N1`) and 1 Hz RTC `IRQ2` heartbeat | [readme.md](software/kemojo_ikbd/readme.md) |
+| **`exptest`** | Expansion board hardware diagnostic & interactive EEPROM temperature/time logger | [readme.md](software/exptest/readme.md) |
+| **`disasm`** | Rework of [68kDisassembler](https://github.com) for `rosco_m68k` with symbol & constant tables | [readme.md](software/disasm/readme.md) · [symbols.md](software/disasm/symbols.md) · [constants.md](software/disasm/constants.md) |
+| **`mmu_explore`** | Utility to inspect and experiment with `MC68030` PMMU translation tables | [mmu_readme.md](software/mmu_explore/mmu_readme.md) · [mmu_quickref.md](software/mmu_explore/mmu_quickref.md) |
+| **`xview`** | Xosera raw image viewer with Python image conversion helper ( [woodcut](software/xview/woodcut.png) ) | [readme.md](software/xview/readme.md) |
+| **Graphics & API Docs** | `320×240` `4-bpp` graphics library developer guide and Doxygen + Graphviz call-graph configuration | [gfx_guide.md](software/gfx_guide.md ) · [Doxyfile](software/Doxyfile) |
