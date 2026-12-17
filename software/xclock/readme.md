@@ -32,8 +32,12 @@
 * **Bottom Sparkline (`272×34 px`):** Auto-scaled rolling trend graph of the most recent **96** temperature samples with whole-degree upper/lower bounds (`5.0°C` minimum span) on the left.
 
 ### Mode 2 — Full-Screen Trend Graph & Scrollable Log List (`[G]`)
-* **Header:** Displays total buffered sample count, active logging period (`PER:10S`), and 24C32 EEPROM write status (`EE:OFF` / `EE:ON (count/511)`).
-* **Left Trend Graph (`180×160 px`):** Auto-scaled 60-sample temperature curve (`5.0°C` minimum span) with horizontal grid lines at exact integer Celsius values, Max / Mid / Min Y-axis labels, and start/end `HH:MM` timestamps along the X-axis. The rightmost point (highlighted in red) stays synchronized with the top green row in the right-hand list.
+* **Header:** Displays total buffered sample count, active logging period (`PER:300S`), and 24C32 EEPROM write status (`EE:OFF` / `EE:ON (count/511)`).
+* **Left Trend Graph (`180×160 px`):** Auto-scaled 60-sample temperature curve (`5.0°C` minimum span) with horizontal grid lines at exact integer Celsius values, Max / Mid / Min Y-axis labels, and start/end `HH:MM` timestamps along the X-axis.
+* **Synchronized Color Coding (Graph & List):**
+  * **Green:** Marks the newest/live sample (highlighted in green in the list when `ROWS 1-12` is visible, with a matching green dot and `HH:MM` timestamp on the graph).
+  * **White:** Highlights the exact **12 samples** currently displayed in the right-hand table (`ROWS X-Y/ZZZ`), gliding along the curve as you scroll.
+  * **Yellow:** Shows surrounding historical context outside the active 12-row list window.
 * **Right Record List (`ROWS 1-12/XXX`):** Shows 12 newest-first timestamped entries (`HH:MM:SS  xx.xC`) at a time out of the full **511-record** history buffer.
 
 ---

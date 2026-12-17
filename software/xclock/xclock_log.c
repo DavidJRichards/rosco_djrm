@@ -140,22 +140,29 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
     char hdr[48];
     snprintf(hdr, sizeof(hdr), "TEMP LOG (%u)  PER:%us  EE:%s(%u/%u)",
              (unsigned)hist_len, (unsigned)period_s,
-             ee_logging ? "ON" : "OFF", (unsigned)ee_count, RLOG_MAX_RECS);
+             ee_logging ? "ON" : "OFF", (unsigned)ee_count, (unsigned)RLOG_MAX_RECS);
     gfx_draw_str_5x7(12, 12, hdr, COL_YELLOW, 0xFF, 1);
 
     /* Left Graph Box: x=12..192 (180w), y=28..188 (160h) */
     const int gx = 12, gy = 28, gw = 180, gh = 160;
     gfx_draw_rect(gx, gy, gw, gh, COL_TEAL);
 
-    int newest = (int)hist_len - 1 - scroll_offset;
-    if (newest < 0) newest = 0;
+    int list_top_idx = (int)hist_len - 1 - scroll_offset;
+    if (list_top_idx < 0) list_top_idx = 0;
+    int list_bot_idx = list_top_idx - 11;
+    if (list_bot_idx < 0) list_bot_idx = 0;
 
     if (hist_len > 0) {
         int px0 = gx + 34, pw = gw - 38;
-        int py0 = gy + 8,  ph = gh - 22; /* Leave 14px at bottom for X-axis HH:MM labels */
+        int py0 = gy + 8,  ph = gh - 22;
 
-        /* Synchronize graph right edge with top visible list row (newest) */
-        uint16_t end_idx   = (uint16_t)newest;
+        /* Keep 60-sample graph window anchored to newest until list scrolls past middle */
+        int end_i = (int)hist_len - 1;
+        if (list_bot_idx < end_i - 59) {
+            end_i = list_bot_idx + 59;
+            if (end_i >= (int)hist_len) end_i = (int)hist_len - 1;
+        }
+        uint16_t end_idx   = (uint16_t)end_i;
         uint16_t avail     = (uint16_t)(end_idx + 1);
         uint16_t n         = (avail > 60) ? 60 : avail;
         uint16_t start_idx = (uint16_t)(end_idx + 1 - n);
@@ -164,8 +171,8 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
         calc_min_max(start_idx, n, &min_t, &max_t);
         int span = (int)(max_t - min_t);
 
-        /* Draw horizontal grid lines at exact integer Celsius values */
-        int deg_step = (span > 80) ? 20 : 10; /* 1.0 C per line (2.0 C if span > 8 C) */
+        /* Integer Celsius horizontal grid lines */
+        int deg_step = (span > 80) ? 20 : 10;
         for (int t_line = min_t; t_line <= max_t; t_line += deg_step) {
             int val = t_line - min_t;
             int gy_line = py0 + ph - 1 - (val * (ph - 1)) / span;
@@ -175,7 +182,7 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
         char lbl[10];
         format_short_temp(lbl, sizeof(lbl), max_t);
         gfx_draw_str_5x7(gx + 3, py0, lbl, COL_YELLOW, 0xFF, 1);
-        int mid_t = ((min_t + max_t) / 20) * 10; /* Nearest integer degree near center */
+        int mid_t = ((min_t + max_t) / 20) * 10;
         int mid_py = py0 + ph - 1 - ((mid_t - min_t) * (ph - 1)) / span;
         format_short_temp(lbl, sizeof(lbl), (int16_t)mid_t);
         gfx_draw_str_5x7(gx + 3, mid_py - 3, lbl, COL_WHITE, 0xFF, 1);
@@ -184,14 +191,23 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
 
         int prev_x = -1, prev_y = -1;
         for (uint16_t i = 0; i < n; i++) {
+            int rec_idx = (int)(start_idx + i);
             int px = (n == 1) ? (px0 + pw / 2)
                               : (px0 + (int)((uint32_t)i * (uint32_t)(pw - 1) / (uint32_t)(n - 1)));
-            int val = (int)(hist[start_idx + i].temp_tenths - min_t);
+            int val = (int)(hist[rec_idx].temp_tenths - min_t);
             int py = py0 + ph - 1 - (val * (ph - 1)) / span;
+
+            bool in_list = (rec_idx >= list_bot_idx && rec_idx <= list_top_idx);
+            bool is_live = (rec_idx == (int)hist_len - 1);
+
             if (prev_x >= 0) {
-                gfx_thick_line(prev_x, prev_y, px, py, COL_GREEN);
+                gfx_thick_line(prev_x, prev_y, px, py, in_list ? COL_WHITE : COL_YELLOW);
             }
-            gfx_fill_circle(px, py, 1, (i == n - 1) ? COL_RED : COL_YELLOW);
+            if (is_live) {
+                gfx_fill_circle(px, py, 2, COL_GREEN);
+            } else if (in_list) {
+                gfx_pset(px, py, COL_WHITE);
+            }
             prev_x = px;
             prev_y = py;
         }
@@ -203,7 +219,8 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
         snprintf(t_end, sizeof(t_end), "%02u:%02u",
                  (unsigned)hist[end_idx].hours, (unsigned)hist[end_idx].minutes);
         gfx_draw_str_5x7(px0, gy + gh - 10, t_start, COL_SILVER, 0xFF, 1);
-        gfx_draw_str_5x7(px0 + pw - 30, gy + gh - 10, t_end, COL_GREEN, 0xFF, 1);
+        gfx_draw_str_5x7(px0 + pw - 30, gy + gh - 10, t_end,
+                         (end_idx == hist_len - 1) ? COL_GREEN : COL_SILVER, 0xFF, 1);
     } else {
         gfx_draw_str_5x7(gx + 30, gy + 76, "NO DATA YET", COL_GRAY, 0xFF, 1);
     }
@@ -226,20 +243,19 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
     gfx_line(lx + 2, ly + 15, lx + lw - 3, ly + 15, COL_TEAL);
 
     if (hist_len > 0) {
-        int max_rows = 12;
-        for (int r = 0; r < max_rows; r++) {
-            int idx = newest - r;
+        for (int r = 0; r < 12; r++) {
+            int idx = list_top_idx - r;
             if (idx < 0) break;
             const rlog_record_t *rec = &hist[idx];
             char tstr[10], row_buf[22];
             format_short_temp(tstr, sizeof(tstr), rec->temp_tenths);
             snprintf(row_buf, sizeof(row_buf), "%02u:%02u:%02u %sC",
                      (unsigned)rec->hours, (unsigned)rec->minutes, (unsigned)rec->seconds, tstr);
-            gfx_draw_str_5x7(lx + 5, ly + 20 + r * 11, row_buf,
-                             (r == 0) ? COL_GREEN : COL_WHITE, 0xFF, 1);
+            uint8_t row_col = (idx == (int)hist_len - 1) ? COL_GREEN : COL_WHITE;
+            gfx_draw_str_5x7(lx + 5, ly + 20 + r * 11, row_buf, row_col, 0xFF, 1);
         }
     }
 
-    gfx_draw_str_5x7(12, 198, "[G/D] CLOCK  [T] SAMPLE  [L] EE LOG  [U/N] SCROLL", COL_SILVER, 0xFF, 1);
-    gfx_draw_str_5x7(12, 212, "[C] CLEAR EE LOG                     [Q] QUIT", COL_SILVER, 0xFF, 1);
+    gfx_draw_str_5x7(12, 198, "[G/D] CLOCK  [T] SAMPLE  [L] EE LOG  [Q] QUIT", COL_SILVER, 0xFF, 1);
+    gfx_draw_str_5x7(12, 212, "[+/-] PERIOD [P] PRESET  [C] CLEAR [U/N/I/M] SCRL", COL_SILVER, 0xFF, 1);
 }
