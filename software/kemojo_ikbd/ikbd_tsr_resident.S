@@ -38,6 +38,10 @@
 .equ ST_REARM_CNT,  10          | 1 byte:  100Hz ticks remaining until IRQ2 re-arm
 .equ ST_RTC_CNT,    12          | 4 bytes: 32-bit RTC IRQ2 hit counter
 .equ ST_OLD_VEC27,  16          | 4 bytes: saved ROM Level 3 (100Hz) vector
+.equ ST_MOUSE_X,    20          | 2 bytes: int16_t accumulated mouse X
+.equ ST_MOUSE_Y,    22          | 2 bytes: int16_t accumulated mouse Y
+.equ ST_MOUSE_BTN,  24          | 1 byte:  bit 1 = Left, bit 0 = Right
+.equ ST_MOUSE_PAD,  25          | 1 byte:  reserved/padding
 .equ ST_KBUF,       32          | 32 bytes: ASCII ring buffer
 
 tsr_blob_start:
@@ -57,6 +61,11 @@ tsr_blob_start:
     clr.b   ST_REARM_CNT(%a0)
     clr.l   ST_RTC_CNT(%a0)
     clr.l   RTC_CNT_RAM
+    move.w  #320, ST_MOUSE_X(%a0)       | Center X (640/2)
+    move.w  #240, ST_MOUSE_Y(%a0)       | Center Y (480/2)
+    clr.b   ST_MOUSE_BTN(%a0)
+    clr.b   ST_MOUSE_PAD(%a0)
+
     move.b  #0x00, DUART_OPCR           | Set OP0..OP7 as general-purpose outputs
     move.b  #0x08, DUART_OPR_CLR        | Ensure Red DUART LED starts OFF
 
@@ -178,7 +187,6 @@ tsr_irq3_hook:
     movea.l 4(%sp), %a0
     move.l  (%sp)+, (%sp)
     rts
-
 | ----------------------------------------------------------------------------
 | Helper: Drain DUART Channel B, decode IKBD packets, queue ASCII keys
 | ----------------------------------------------------------------------------
@@ -218,14 +226,20 @@ pump_ikbd:
     cmp.b   #0xFB, %d0
     bhi.s   .not_mouse
     move.b  %d0, ST_MHDR(%a0)
+    and.b   #0x03, %d0                  | Extract button bits (bit 1=Left, bit 0=Right)
+    move.b  %d0, ST_MOUSE_BTN(%a0)
     move.b  #1, ST_MSTATE(%a0)
     bra.w   .pump_loop
 
 .mouse_dx:
+    ext.w   %d0                         | Sign-extend int8_t dx to 16-bit
+    add.w   %d0, ST_MOUSE_X(%a0)
     move.b  #2, ST_MSTATE(%a0)
     bra.w   .pump_loop
 
 .mouse_dy:
+    ext.w   %d0                         | Sign-extend int8_t dy to 16-bit
+    sub.w   %d0, ST_MOUSE_Y(%a0)        | Subtract because +dy from adapter is upward
     clr.b   ST_MSTATE(%a0)
     bra.w   .pump_loop
 
@@ -270,6 +284,7 @@ pump_ikbd:
     bne.w   .pump_loop
     bchg    #4, ST_MODS(%a0)
     bra.w   .pump_loop
+
 .chk_arrows:
     cmp.b   #0x48, %d0                  | Up
     bne.s   .chk_down

@@ -17,7 +17,7 @@ extern uint8_t tsr_irq3_hook[];
 extern uint8_t tsr_state_area[];
 
 #define TSR_RESERVE_SZ  0x1000  /* 4 KB TSR block */
-#define STACK_GUARD_SZ  0x1000  /* Leave 4 KB at very top of RAM for supervisor stack */
+//#define STACK_GUARD_SZ  0x8000  /* Leave 32 KB at top of RAM for firmware & stack */
 #define STAGING_ADDR    0x00080000UL
 
 typedef void (*tsr_entry_fn)(void);
@@ -278,7 +278,8 @@ void kmain(void) {
     uint32_t blob_size = (uint32_t)(tsr_blob_end - tsr_blob_start);
     uint32_t state_off = (uint32_t)(tsr_state_area - tsr_blob_start);
     uint32_t ram_top   = detect_ram_top();
-    uint32_t tsr_base  = ram_top - STACK_GUARD_SZ - TSR_RESERVE_SZ;
+    uint32_t guard_sz  = (ram_top > 0x00100000UL) ? 0x10000UL : 0x4000UL;
+    uint32_t tsr_base  = ram_top - guard_sz - TSR_RESERVE_SZ;
 
     rdelay_calibrate();
     /* Check if already installed */

@@ -42,5 +42,6 @@ void gfx_present(void);
 void gfx_save_background(void);
 void gfx_restore_rect(int x, int y, int w, int h);
 void gfx_present_rect(int x, int y, int w, int h);
+void gfx_save_rect(int x, int y, int w, int h);
 
 #endif
