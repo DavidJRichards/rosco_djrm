@@ -30,6 +30,7 @@
 #include "kermit_rx.h"
 #include "vidmode.h"
 #include "boot_nvram.h"
+#include "serial_con.h"
 
 #define LINE_BUF_SIZE 256
 static char readline_buf[LINE_BUF_SIZE];
@@ -470,6 +471,7 @@ static void print_help(void) {
     e68Println("  sym [filter]           - List rosco_m68k hardware & firmware symbols");
     e68Println("  mode [1 - 4]           - Select vide mode (defaults to  menu)");
     e68Println("  bootcfg [subcmd]       View/set DS1307 boot NVRAM (mode|boot|file|auto|reset)");
+    e68Println("  con [serial|vga]       - Route console output to serial or Xosera VGA");
     e68Println("  c / f / cls / q / ?    - Cache/Flush/Cls/Quit/Help\r\n");
 }
 
@@ -653,7 +655,21 @@ void kmain(void) {
         if (strncmp(p, "bootcfg", 7) == 0 && (p[7] == '\0' || p[7] == ' ' || p[7] == '\t')) {
             cmd_bootcfg(p + 7);
             continue;
-	}
+        }
+        if (strncmp(p, "con", 3) == 0 && (p[3] == '\0' || p[3] == ' ' || p[3] == '\t')) {
+            const char *arg = p + 3;
+            while (*arg == ' ' || *arg == '\t') arg++;
+            if (strcmp(arg, "serial") == 0 || strcmp(arg, "s") == 0) {
+                serial_con_enable();
+                e68Println("Console routed to DUART Channel A (serial).");
+            } else if (strcmp(arg, "vga") == 0 || strcmp(arg, "v") == 0) {
+                serial_con_restore();
+                e68Println("Console restored to Xosera VGA.");
+            } else {
+                e68Println(serial_con_is_active() ? "Active: serial" : "Active: vga");
+            }
+            continue;
+        }
 	if (strncmp(p, "pldtest", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) { if (check_exp_board()) cmd_pldtest(); continue; }
 	if (strncmp(p, "i2cscan", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) { if (check_exp_board()) cmd_i2cscan(); continue; }
 	if (strncmp(p, "i2cr", 4) == 0 && (*(p + 4) == '\0' || *(p + 4) == ' '))    { if (check_exp_board()) cmd_i2cr(p + 4); continue; }
