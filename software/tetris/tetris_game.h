@@ -45,6 +45,10 @@ typedef struct {
     bool         game_over;
     bool         dirty_board;
     bool         dirty_hud;
+    
+    int8_t  last_clear_row;
+    uint8_t clear_flash_timer;
+
 } tetris_t;
 
 void tetris_init(tetris_t *g, uint32_t seed);

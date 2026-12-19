@@ -6,6 +6,9 @@
 #include "xclock_gfx.h"
 #include "ikbd_mouse.h"
 #include "tetris_game.h"
+#include "tetris_copper.h"
+#include "tetris_sound.h"
+
 
 /* Playfield geometry (10x20 cells @ 10x10 px each = 100x200 px) */
 #define CELL_SZ   10
@@ -192,14 +195,13 @@ static void handle_keyboard(tetris_t *g, bool *quit, uint32_t *seed_acc) {
         *seed_acc = (*seed_acc * 1103515245UL) + (uint8_t)c;
 
         if (c == 0x1B) {
-            /* Parse ANSI arrow sequences ESC [ A..D */
             if (mcCheckchar()) {
                 char c2 = (char)mcReadchar();
                 if (c2 == '[' && mcCheckchar()) {
                     char c3 = (char)mcReadchar();
-                    if (c3 == 'D') tetris_move(g, -1, 0);
-                    else if (c3 == 'C') tetris_move(g, 1, 0);
-                    else if (c3 == 'A') tetris_rotate(g, 1);
+                    if (c3 == 'D' && tetris_move(g, -1, 0)) sound_play(SFX_ID_MOVE);
+                    else if (c3 == 'C' && tetris_move(g, 1, 0)) sound_play(SFX_ID_MOVE);
+                    else if (c3 == 'A' && tetris_rotate(g, 1)) sound_play(SFX_ID_ROTATE);
                     else if (c3 == 'B') {
                         if (tetris_move(g, 0, 1)) {
                             g->score += 1;
@@ -212,20 +214,32 @@ static void handle_keyboard(tetris_t *g, bool *quit, uint32_t *seed_acc) {
         }
 
         if (c == 'q' || c == 'Q') { *quit = true; return; }
+	if (c == 'm' || c == 'M') { sound_set_muted(!sound_is_muted()); }
+	if (c == 'b' || c == 'B') { sound_set_music(!sound_is_music_enabled()); }
         if (c == 'p' || c == 'P') { g->paused = !g->paused; g->dirty_board = true; }
         if (c == 'r' || c == 'R') { tetris_init(g, *seed_acc); }
-        if (c == 'a' || c == 'A') { tetris_move(g, -1, 0); }
-        if (c == 'd' || c == 'D') { tetris_move(g, 1, 0); }
-        if (c == 'w' || c == 'W' || c == 'x' || c == 'X') { tetris_rotate(g, 1); }
-        if (c == 'z' || c == 'Z') { tetris_rotate(g, -1); }
+        if ((c == 'a' || c == 'A') && tetris_move(g, -1, 0)) { sound_play(SFX_ID_MOVE); }
+        if ((c == 'd' || c == 'D') && tetris_move(g, 1, 0))  { sound_play(SFX_ID_MOVE); }
+        if ((c == 'w' || c == 'W' || c == 'x' || c == 'X') && tetris_rotate(g, 1)) {
+            sound_play(SFX_ID_ROTATE);
+        }
+        if ((c == 'z' || c == 'Z') && tetris_rotate(g, -1)) {
+            sound_play(SFX_ID_ROTATE);
+        }
         if (c == 's' || c == 'S') {
             if (tetris_move(g, 0, 1)) {
                 g->score += 1;
                 g->dirty_hud = true;
             }
         }
-        if (c == ' ') { tetris_hard_drop(g); }
-        if (c == 'c' || c == 'C' || c == 'h' || c == 'H') { tetris_hold(g); }
+        if (c == ' ') {
+            tetris_hard_drop(g);
+            sound_play(SFX_ID_DROP);
+        }
+        if (c == 'c' || c == 'C' || c == 'h' || c == 'H') {
+            tetris_hold(g);
+            sound_play(SFX_ID_HOLD);
+        }
     }
 }
 
@@ -236,6 +250,8 @@ void kmain(void) {
     uint16_t saved_w = 0, saved_tc = 0;
     gfx_init_320x240_4bpp(&saved_w, &saved_tc);
     xv_prep();
+    copper_init();
+    sound_init();
 
     uint32_t seed = 0x20261219UL;
     tetris_t game;
@@ -269,16 +285,21 @@ void kmain(void) {
             if (cursor_moved && !game.paused && !game.game_over &&
                 mouse.x >= WELL_X && mouse.x < WELL_X + WELL_W) {
                 int8_t col = (int8_t)((mouse.x - WELL_X) / CELL_SZ) - 1;
-                tetris_move_to_col(&game, col);
+                if (tetris_move_to_col(&game, col)) {
+                    sound_play(SFX_ID_MOVE);
+                }
             }
 
             if (mouse_pressed(&mouse, MOUSE_BTN_RIGHT)) {
-                tetris_rotate(&game, 1);
+                if (tetris_rotate(&game, 1)) {
+                    sound_play(SFX_ID_ROTATE);
+                }
             }
 
             if (mouse_pressed(&mouse, MOUSE_BTN_LEFT)) {
                 if (point_in_rect(mouse.x, mouse.y, BTN_X, BTN_HOLD_Y, BTN_W, BTN_H)) {
                     tetris_hold(&game);
+                    sound_play(SFX_ID_HOLD);
                 } else if (point_in_rect(mouse.x, mouse.y, BTN_X, BTN_PAUSE_Y, BTN_W, BTN_H)) {
                     game.paused = !game.paused;
                     game.dirty_board = true;
@@ -288,36 +309,80 @@ void kmain(void) {
                     quit = true;
                 } else if (point_in_rect(mouse.x, mouse.y, WELL_X, WELL_Y, WELL_W, WELL_H)) {
                     tetris_hard_drop(&game);
+                    sound_play(SFX_ID_DROP);
                 }
             }
         }
 
+        static uint16_t prev_lines = 0;
+        static bool     prev_over  = false;
+
         tetris_tick(&game);
 
+        if (game.lines > prev_lines) {
+            uint16_t diff = game.lines - prev_lines;
+            sound_play((diff >= 4) ? SFX_ID_TETRIS : SFX_ID_CLEAR);
+        }
+        if (game.game_over && !prev_over) {
+            sound_play(SFX_ID_GAMEOVER);
+        }
+        prev_lines = game.lines;
+        prev_over  = game.game_over;
+
+	sound_tick(game.paused, game.game_over);
+
+        static bool was_flashing = false;
+        bool flashing = (game.clear_flash_timer > 0);
+
+        if (game.dirty_hud || flashing || was_flashing) {
+            copper_update(game.level, game.last_clear_row, game.clear_flash_timer);
+            was_flashing = flashing;
+        }
+
         if (game.dirty_hud || game.dirty_board || cursor_moved) {
+            int min_x = GFX_W, min_y = GFX_H, max_x = 0, max_y = 0;
+
             if (has_mouse) {
                 gfx_restore_rect(prev_mx, prev_my, 8, 8);
+                if (cursor_moved) {
+                    min_x = (prev_mx < mouse.x) ? prev_mx : mouse.x;
+                    min_y = (prev_my < mouse.y) ? prev_my : mouse.y;
+                    max_x = ((prev_mx > mouse.x) ? prev_mx : mouse.x) + 8;
+                    max_y = ((prev_my > mouse.y) ? prev_my : mouse.y) + 8;
+                }
             }
             if (game.dirty_hud) {
                 render_hud(&game);
+                if (HOLD_X - 1 < min_x) min_x = HOLD_X - 1;
+                if (HOLD_Y - 1 < min_y) min_y = HOLD_Y - 1;
+                if (300 > max_x) max_x = 300;
+                if (146 > max_y) max_y = 146;
                 game.dirty_hud = false;
             }
             if (game.dirty_board) {
                 render_board(&game);
+                if (WELL_X < min_x) min_x = WELL_X;
+                if (WELL_Y < min_y) min_y = WELL_Y;
+                if (WELL_X + WELL_W > max_x) max_x = WELL_X + WELL_W;
+                if (WELL_Y + WELL_H > max_y) max_y = WELL_Y + WELL_H;
                 game.dirty_board = false;
             }
             if (has_mouse) {
                 draw_cursor(mouse.x, mouse.y);
             }
-            gfx_present();
+            if (max_x > min_x && max_y > min_y) {
+                gfx_present_rect(min_x, min_y, max_x - min_x, max_y - min_y);
+            }
+
             prev_mx = mouse.x;
             prev_my = mouse.y;
         } else {
-            /* Pace frame loop to 60 Hz VBlank even when idle */
             xwait_not_vblank();
             xwait_vblank();
         }
     }
 
+    sound_shutdown();
+    copper_shutdown();
     gfx_restore_console(saved_w, saved_tc);
 }

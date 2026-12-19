@@ -154,6 +154,8 @@ static void lock_and_clear(tetris_t *g) {
             }
         }
         if (full) {
+		g->last_clear_row    = (int8_t)y;
+		g->clear_flash_timer = 10;
             cleared++;
             for (int yy = y; yy > 0; yy--) {
                 memcpy(g->board[yy], g->board[yy - 1], BOARD_W);
@@ -255,6 +257,10 @@ void tetris_hold(tetris_t *g) {
 
 void tetris_tick(tetris_t *g) {
     if (g->paused || g->game_over) return;
+
+    if (g->clear_flash_timer > 0) {
+        g->clear_flash_timer--;
+    }
 
     /* Gravity speed increases with level (48 frames at L1 -> min 4 frames) */
     uint16_t interval = (g->level >= 12) ? 4U : (uint16_t)(48U - (g->level - 1U) * 4U);
