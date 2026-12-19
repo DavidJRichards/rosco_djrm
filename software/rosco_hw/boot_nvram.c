@@ -35,6 +35,7 @@ void boot_nvram_defaults(boot_nvram_cfg_t *cfg) {
     cfg->vid_mode  = '2';
     cfg->boot_sel  = 'S';
     cfg->auto_save = 1;
+    cfg->con_mode  = 'A';
     const char *def_bin = "/EXPTEST.BIN";
     uint32_t i = 0;
     while (def_bin[i] != '\0' && i < BOOT_NV_CUSTOM_LEN - 1) {
@@ -43,6 +44,7 @@ void boot_nvram_defaults(boot_nvram_cfg_t *cfg) {
     }
     cfg->custom_bin[i] = '\0';
 }
+
 
 bool boot_nvram_load(boot_nvram_cfg_t *cfg) {
     boot_nvram_defaults(cfg);
@@ -76,8 +78,11 @@ bool boot_nvram_load(boot_nvram_cfg_t *cfg) {
     if (bs == 'S' || bs == 'M' || bs == 'C') cfg->boot_sel = bs;
     cfg->auto_save = raw[4] ? 1U : 0U;
 
+    char cm = (char)raw[5];
+    if (cm == 'A' || cm == 'V' || cm == 'S') cfg->con_mode = cm;
+
     for (uint32_t i = 0; i < BOOT_NV_CUSTOM_LEN - 1; i++) {
-        cfg->custom_bin[i] = (char)raw[5 + i];
+        cfg->custom_bin[i] = (char)raw[6 + i];
     }
     cfg->custom_bin[BOOT_NV_CUSTOM_LEN - 1] = '\0';
     return true;
@@ -93,8 +98,9 @@ bool boot_nvram_save(const boot_nvram_cfg_t *cfg) {
     raw[2] = (uint8_t)cfg->vid_mode;
     raw[3] = (uint8_t)cfg->boot_sel;
     raw[4] = cfg->auto_save ? 1U : 0U;
+    raw[5] = (uint8_t)cfg->con_mode;
     for (uint32_t i = 0; i < BOOT_NV_CUSTOM_LEN; i++) {
-        raw[5 + i] = (uint8_t)cfg->custom_bin[i];
+        raw[6 + i] = (uint8_t)cfg->custom_bin[i]; /* raw[6..22] */
     }
     raw[23] = calc_crc8(raw, 23);
 
