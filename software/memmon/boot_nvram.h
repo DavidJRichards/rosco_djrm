@@ -1,1 +1,1 @@
-../rosco_hw/boot_nvram.h
+../kemojo_ikbd/boot_nvram.h

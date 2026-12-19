@@ -2,7 +2,9 @@
 #include <stdint.h>
 #include <machine.h>
 
-#define VEC_TRAP15 (*(volatile uint32_t *)0x000000BCUL)
+#define VEC_TRAP15           (*(volatile uint32_t *)0x000000BCUL)
+#define VDB_XOSERA_BASE_ADDR (*(volatile uint32_t *)0x0000117CUL)
+#define TSR_MAGIC_LONG       0x494B4244UL /* 'IKBD' */
 
 extern void efp_ser_printchar(void);
 extern void efp_ser_print(void);
@@ -120,6 +122,19 @@ static void *saved_println;
 static void *saved_printchar;
 static bool  con_active = false;
 
+static uint32_t find_tsr_saved_trap15(void) {
+    uint32_t entry = (uint32_t)(uintptr_t)_EFP_INPUTCHAR;
+    if (entry < 0x00010000UL || entry >= 0x00E00000UL) {
+        return 0;
+    }
+    for (uint32_t addr = entry; addr < entry + 0x400UL; addr += 2) {
+        if (*(volatile uint32_t *)addr == TSR_MAGIC_LONG) {
+            return *(volatile uint32_t *)(addr + 28); /* ST_OLD_TRAP15 */
+        }
+    }
+    return 0;
+}
+
 void serial_con_enable(void) {
     if (con_active) return;
 
@@ -135,16 +150,49 @@ void serial_con_enable(void) {
     con_active = true;
 }
 
-void serial_con_restore(void) {
-    if (!con_active) return;
+static bool restore_from_tsr_state(void) {
+    uint32_t entry = (uint32_t)(uintptr_t)_EFP_INPUTCHAR;
+    if (entry < 0x00010000UL || entry >= 0x00E00000UL) {
+        return false;
+    }
+    for (uint32_t addr = entry; addr < entry + 0x400UL; addr += 2) {
+        if (*(volatile uint32_t *)addr == TSR_MAGIC_LONG) {
+            uint32_t old_print   = *(volatile uint32_t *)(addr + 64);
+            uint32_t old_println = *(volatile uint32_t *)(addr + 68);
+            uint32_t old_pchar   = *(volatile uint32_t *)(addr + 72);
+            uint32_t old_t15     = *(volatile uint32_t *)(addr + 76);
 
-    _EFP_PRINT     = saved_print;
-    _EFP_PRINTLN   = saved_println;
-    _EFP_PRINTCHAR = saved_printchar;
-    VEC_TRAP15     = saved_trap15_vec;
-    con_active = false;
+            if (old_print == 0 || old_println == 0 || old_pchar == 0 || old_t15 == 0) {
+                return false;
+            }
+
+            _EFP_PRINT     = (void (*)(void))(uintptr_t)old_print;
+            _EFP_PRINTLN   = (void (*)(void))(uintptr_t)old_println;
+            _EFP_PRINTCHAR = (void (*)(void))(uintptr_t)old_pchar;
+            VEC_TRAP15     = old_t15;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool serial_con_restore(void) {
+    if (VDB_XOSERA_BASE_ADDR == 0) {
+        return false;
+    }
+
+    if (con_active) {
+        _EFP_PRINT     = saved_print;
+        _EFP_PRINTLN   = saved_println;
+        _EFP_PRINTCHAR = saved_printchar;
+        VEC_TRAP15     = saved_trap15_vec;
+        con_active = false;
+        return true;
+    }
+
+    return restore_from_tsr_state();
 }
 
 bool serial_con_is_active(void) {
-    return con_active;
+    return con_active || ((uint32_t)(uintptr_t)_EFP_PRINT < 0x00E00000UL);
 }

@@ -34,8 +34,9 @@ typedef struct {
     int16_t  y;
     int16_t  max_x;
     int16_t  max_y;
-    uint8_t  buttons;
-    uint8_t  prev_buttons;
+    uint8_t  raw_buttons;   /* Previous sample for 2-frame debounce */
+    uint8_t  buttons;       /* Debounced current button state */
+    uint8_t  prev_buttons;  /* Debounced previous button state */
 } mouse_t;
 
 bool mouse_init(mouse_t *m, int16_t screen_w, int16_t screen_h);

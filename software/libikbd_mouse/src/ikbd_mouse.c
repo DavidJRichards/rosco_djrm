@@ -29,6 +29,7 @@ bool mouse_init(mouse_t *m, int16_t screen_w, int16_t screen_h) {
 
     m->max_x = screen_w - 1;
     m->max_y = screen_h - 1;
+    m->raw_buttons = 0;
     m->buttons = 0;
     m->prev_buttons = 0;
 
@@ -54,7 +55,7 @@ void mouse_set_pos(mouse_t *m, int16_t x, int16_t y) {
 void mouse_update(mouse_t *m) {
     if (!m->tsr) return;
 
-    /* Triggers pump_ikbd unconditionally inside tsr_efp_checkinput */
+    /* Drain DUART Channel B via firmware poll */
     (void)mcCheckchar();
 
     int16_t rx = m->tsr->mouse_x;
@@ -68,6 +69,10 @@ void mouse_update(mouse_t *m) {
 
     m->x = rx;
     m->y = ry;
+
+    uint8_t sample = m->tsr->mouse_btn;
     m->prev_buttons = m->buttons;
-    m->buttons = m->tsr->mouse_btn;
+    /* Only accept a button state when two consecutive samples agree */
+    m->buttons = (sample & m->raw_buttons) | (m->buttons & (sample | m->raw_buttons));
+    m->raw_buttons = sample;
 }

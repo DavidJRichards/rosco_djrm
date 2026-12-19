@@ -371,7 +371,10 @@ static void cmd_bootcfg(char *args) {
         e68Println(valid ? "VALID (0x08..0x1F)" : "UNINITIALIZED (using defaults)");
         e68Print("  Video Mode      : [");
         print_char(cfg.vid_mode);
-        e68Println("]  (0=Serial, 1=80x30, 2=106x30, 3=80x60, 4=106x60)");
+        e68Println("]  (0=Skip, 1=80x30, 2=106x30, 3=80x60, 4=106x60)");
+        e68Print("  Console Output  : [");
+        print_char(cfg.con_mode);
+        e68Println("]  (A=Auto, V=VGA, S=Serial)");
         e68Print("  Boot Target     : [");
         print_char(cfg.boot_sel);
         e68Println("]  (S=/SHELL.BIN, M=/MEMMON.BIN, C=Custom)");
@@ -379,7 +382,7 @@ static void cmd_bootcfg(char *args) {
         e68Println(cfg.custom_bin);
         e68Print("  Remember Choice : ");
         e68Println(cfg.auto_save ? "ON (auto-saves last pick)" : "OFF (locked default)");
-        e68Println("Usage: bootcfg mode <0-4> | boot <S|M|C> | file </NAME.BIN> | auto <0|1> | reset");
+        e68Println("Usage: bootcfg mode <0-4> | con <A|V|S> | boot <S|M|C> | file </NAME.BIN> | auto <0|1> | reset");
         return;
     }
 
@@ -389,6 +392,15 @@ static void cmd_bootcfg(char *args) {
             cfg.vid_mode = *v;
         } else {
             e68Println("Error: mode must be 0..4");
+            return;
+        }
+    } else if (strncmp(p, "con", 3) == 0 && (p[3] == ' ' || p[3] == '\t')) {
+        char *v = skip_spaces(p + 3);
+        char c = (char)((*v >= 'a' && *v <= 'z') ? (*v - 32) : *v);
+        if (c == 'A' || c == 'V' || c == 'S') {
+            cfg.con_mode = c;
+        } else {
+            e68Println("Error: con must be A (Auto), V (VGA), or S (Serial)");
             return;
         }
     } else if (strncmp(p, "boot", 4) == 0 && (p[4] == ' ' || p[4] == '\t')) {
@@ -426,7 +438,7 @@ static void cmd_bootcfg(char *args) {
     } else if (strncmp(p, "reset", 5) == 0) {
         boot_nvram_defaults(&cfg);
     } else {
-        e68Println("Usage: bootcfg mode <0-4> | boot <S|M|C> | file </NAME.BIN> | auto <0|1> | reset");
+        e68Println("Usage: bootcfg mode <0-4> | con <A|V|S> | boot <S|M|C> | file </NAME.BIN> | auto <0|1> | reset");
         return;
     }
 
@@ -462,15 +474,15 @@ static void print_help(void) {
     e68Println("  logger                 - Run data logger (RTC/EEPROM/1-Wire/Parallel)");
     e68Println("  load <file> [addr]     - Load SD file to RAM (default 0x00028000)");
     e68Println("  save <file> <start> <end|+len> - Save memory region to SD card");
-    e68Println("  rx [addr]                Receive binary via E-Kermit to RAM (def 0x80000)");
-    e68Println("  rxs [addr]               Receive binary via E-Kermit and auto-save to SD");
-    e68Println("  go [addr]                Execute code at addr (def last loaded/staged)");
+    e68Println("  rx [addr]              - Receive binary via E-Kermit to RAM (def 0x80000)");
+    e68Println("  rxs [addr]             - Receive binary via E-Kermit and auto-save to SD");
+    e68Println("  go [addr]              - Execute code at addr (def last loaded/staged)");
     e68Println("  reg [reg] [val]        - View or set CPU regs (d0-d7, a0-a7, pc, sr, etc.)");
     e68Println("  bp [addr]              - Set or list TRAP #12 software breakpoints");
     e68Println("  bc [addr]              - Clear one or all breakpoints");
     e68Println("  sym [filter]           - List rosco_m68k hardware & firmware symbols");
     e68Println("  mode [1 - 4]           - Select vide mode (defaults to  menu)");
-    e68Println("  bootcfg [subcmd]       View/set DS1307 boot NVRAM (mode|boot|file|auto|reset)");
+    e68Println("  bootcfg [subcmd]   View/set DS1307 boot NVRAM (mode|con|boot|file|auto|reset)");
     e68Println("  con [serial|vga]       - Route console output to serial or Xosera VGA");
     e68Println("  c / f / cls / q / ?    - Cache/Flush/Cls/Quit/Help\r\n");
 }
@@ -662,12 +674,13 @@ void kmain(void) {
             if (strcmp(arg, "serial") == 0 || strcmp(arg, "s") == 0) {
                 serial_con_enable();
                 e68Println("Console routed to DUART Channel A (serial).");
-            } else if (strcmp(arg, "vga") == 0 || strcmp(arg, "v") == 0) {
-                serial_con_restore();
-                e68Println("Console restored to Xosera VGA.");
-            } else {
-                e68Println(serial_con_is_active() ? "Active: serial" : "Active: vga");
-            }
+	    } else if (strcmp(arg, "vga") == 0 || strcmp(arg, "v") == 0) {
+	        if (serial_con_restore()) {
+	            e68Println("Console restored to Xosera VGA.");
+	        } else {
+	            e68Println("Xosera not detected; staying on serial console.");
+	        }
+	    }
             continue;
         }
 	if (strncmp(p, "pldtest", 7) == 0 && (*(p + 7) == '\0' || *(p + 7) == ' ')) { if (check_exp_board()) cmd_pldtest(); continue; }

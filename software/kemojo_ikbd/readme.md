@@ -4,6 +4,8 @@ A Terminate-and-Stay-Resident (TSR) driver for **rosco_m68k** systems (**MC68000
 
 Once installed at boot, both the primary serial terminal and the Kemojo keyboard work simultaneously across `sdfat_menu`, EhBASIC, and standalone `rosco_m68k` binaries.
 
+> **Boot Manager & Display/Console Options:** For details on interactive boot selection, Xosera display modes, serial/VGA console routing, and DS1307 NVRAM persistence, see **[Boot Options & Hardware Adaptation](BOOT_OPTIONS.md)**.
+
 ---
 
 ## Features
@@ -13,8 +15,8 @@ Once installed at boot, both the primary serial terminal and the Kemojo keyboard
 * **Shared Mouse Coordinate & Button Tracking:** Parses 3-byte relative IKBD mouse packets (`0xF8`–`0xFB` header, signed `dx`, signed `dy`), accumulates 16-bit `(X, Y)` screen coordinates and button states inside `tsr_state_area`, and exposes them to C programs via `libikbd_mouse`.
 * **Full Firmware v2.42 & Legacy Support:** Hooks both the FW 2.42 character device vectors (`_EFP_INPUTCHAR` / `_EFP_CHECKCHAR`) and legacy ROM vectors (`_EFP_RECVCHAR` / `_EFP_CHECKINPUT`).
 * **Atari ST IKBD Protocol & ANSI Arrow Decoding:** Translates make/break scancodes with full **Left/Right Shift**, **Caps Lock**, **Control (`Ctrl+A`–`Ctrl+Z`)**, and **Alt** state tracking, plus **Up/Down/Left/Right arrow keys** mapped to standard 3-byte ANSI escape sequences (`ESC [ A`–`D`).
-* **Self-Contained High-RAM TSR:** Relocates a compact (~730-byte), pure position-independent assembly driver to protected upper RAM (safely below Firmware v2.42 XANSI buffers and the supervisor stack).
-* **Warm-Boot Bypass Chain-Loader:** Loads `/SHELL.BIN` directly from the SD card via a high-RAM trampoline so the firmware never executes a warm boot that would reset the System Data Block (`EFP`) vectors.
+* **Self-Contained High-RAM TSR:** Relocates a compact, pure position-independent assembly driver to protected upper RAM (safely below Firmware v2.42 XANSI buffers and the supervisor stack).
+* **Warm-Boot Bypass Chain-Loader:** Loads your target binary directly from the SD card via a high-RAM trampoline so the firmware never executes a warm boot that would reset the System Data Block (`EFP`) vectors.
 
 ---
 
@@ -36,8 +38,9 @@ Once installed at boot, both the primary serial terminal and the Kemojo keyboard
 * `rosco_m68k` SDK libraries (`libsdfat`, `libmachine`, `libprintf`, `libcstdlib`)
 
 ### Project Files
-* `kmain.c` — Upper-RAM TSR installer, CPU-safe cache flush, and `/SHELL.BIN` chain-loader.
-* `ikbd_tsr_resident.S` — Position-independent 68000 assembly driver, IKBD keyboard/mouse state machine, keymaps, RTC LED heartbeat, and 32-byte ASCII ring buffer.
+* `kmain.c` — Upper-RAM TSR installer, CPU-safe cache flush, boot options handler, and SD chain-loader.
+* `ikbd_tsr_resident.S` — Position-independent 68000 assembly driver, IKBD keyboard/mouse state machine, keymaps, RTC LED heartbeat, serial output hooks, and 32-byte ASCII ring buffer.
+* `boot_nvram.c` / `boot_nvram.h` — DS1307 RTC NVRAM configuration loader/saver (see [`BOOT_OPTIONS.md`](BOOT_OPTIONS.md)).
 * `Makefile` — Build script configured with `CPU=68000` and `EXTRA_LIBS=-lsdfat`.
 * `../libikbd_mouse/` — Reusable C client library (`libikbd_mouse.a`) for reading mouse coordinates and button edges from user programs (see [`../libikbd_mouse/README.md`](../libikbd_mouse/README.md)).
 * `../mouse_demo/` — 320×240 4bpp Xosera cursor and block-stamping verification demo.
@@ -46,24 +49,23 @@ Once installed at boot, both the primary serial terminal and the Kemojo keyboard
 ```bash
 make clean && make
 ```
-This produces `kemojo_ikbd.bin` (or run `make` from the parent `software/` directory to build the TSR, `libikbd_mouse.a`, and `mouse_demo.bin` together).
+This produces `kemojo_ikbd.bin` (or run make from the parent software/ directory to build the TSR, `libikbd_mouse.a`, and `mouse_demo.bin` together).
 
 ---
-
 ## Installation & Usage (Auto-Boot Setup)
 
-Because `rosco_m68k` firmware resets the `EFP` vector table during a warm boot, the TSR is designed to run first at boot and chain-load your SD card shell directly:
+Because `rosco_m68k` firmware resets the `EFP` vector table during a warm boot, the TSR is designed to run first at boot and chain-load your SD card shell or monitor directly:
 
 1. **Prepare your SD Card:**
    * Rename your existing boot shell binary (`sdfat_menu.bin` / `ROSCODE1.BIN`) on the root of the SD card to **`SHELL.BIN`**.
    * Copy the compiled **`kemojo_ikbd.bin`** to the root of the SD card and rename it to **`ROSCODE1.BIN`**.
 2. **Boot the System:**
    * Power on or press Reset on your `rosco_m68k`.
-   * The ROM bootloader loads `ROSCODE1.BIN`, installs the TSR in protected upper RAM (`0x004EF000` on 5 MB boards, `0x000FB000` on 1 MB boards), hooks the console input vectors, and automatically launches `/SHELL.BIN`.
+   * The ROM bootloader loads `ROSCODE1.BIN`, installs the TSR in protected upper RAM (`0x004EF000` on 5 MB boards, `0x000FB000` on 1 MB boards), hooks the console vectors, applies your [boot options](BOOT_OPTIONS.md), and automatically launches your chosen binary.
 3. **Use Both Keyboards & Mouse:**
    * Navigate the SD Card Menu, drop to the `/>` shell prompt, or launch EhBASIC and other programs—typing on either your serial terminal or Kemojo keyboard works out of the box, while mouse-aware applications can read live cursor data via `libikbd_mouse`.
 
-*(Note: Running the installer binary a second time while already resident safely detects the `'IKBD'` signature in upper RAM and skips duplicate installation before chain-loading `/SHELL.BIN`.)*
+*(Note: Running the installer binary a second time while already resident safely detects the `'IKBD'` signature in upper RAM and skips duplicate installation before chain-loading.)*
 
 ---
 
@@ -75,9 +77,9 @@ Because `rosco_m68k` firmware resets the `EFP` vector table during a warm boot, 
 | :--- | :--- | :--- |
 | `0x00000000` – `0x000004FF` | 1.25 KB | `m68k` Exception Vectors & System Data Block (`EFP` pointers) |
 | `0x00028000` / `0x00040000` | Variable | Standard program load area (`_LOAD_ADDRESS` for `/SHELL.BIN`) |
-| `0x00080000` | ~33 KB | Temporary staging buffer used during `/SHELL.BIN` SD read |
-| `0x004EF000` – `0x004EF2DF` | ~736 B | **Resident IKBD TSR (`tsr_blob_start` .. `tsr_blob_end`)** |
-| `0x004EF800` – `0x004EF843` | 68 B | Temporary copy-and-jump trampoline for `/SHELL.BIN` launch |
+| `0x00080000` | ~33 KB | Temporary staging buffer used during SD binary read |
+| `0x004EF000` – `0x004EF34F` | ~848 B | **Resident IKBD TSR (`tsr_blob_start` .. `tsr_blob_end`)** |
+| `0x004EF800` – `0x004EF843` | 68 B | Temporary copy-and-jump trampoline for binary launch |
 | `0x004F0000` – `0x00500000` | 64 KB | Guard region for Firmware v2.42 XANSI buffers & supervisor stack |
 
 *Top-of-RAM detection dynamically reads the initial Supervisor Stack Pointer (`SP`) and rounds up to the nearest 64 KB boundary (`(SP + 0xFFFF) & ~0xFFFF`), reserving a 64 KB guard on >1 MB expansion boards (`16 KB` on 1 MB boards) plus 4 KB for the TSR block.*
@@ -90,12 +92,15 @@ Channel B is initialized independently of Channel A (preserving the firmware's s
 * **Baud Rate:** `115200 bps` (`CSRB = 0x88` with XR68C681 Rx/Tx extend bits enabled via `CRB = 0x80` and `CRB = 0xA0`)
 * **Framing:** `8N1`, normal mode, no hardware flow control (`MR1B = 0x13`, `MR2B = 0x07`)
 * **Polling Registers:**
-  * Channel A Status / Data: `DUART_SRA` (`0x00F00003`), `DUART_RHRA` (`0x00F00007`)
+  * Channel A Status / Data: `DUART_SRA` (`0x00F00003`), `DUART_RHRA` (`0x00F00007`), `DUART_TBA` (`0x00F00007`)
   * Channel B Status / Data: `DUART_SRB` (`0x00F00013`), `DUART_RHRB` (`0x00F00017`)
+
+
+---
 
 ### 3. IKBD Protocol State Machine & Shared State Block
 
-Incoming bytes on `DUART_RHRB` are parsed on every `CHECKINPUT` or `RECVCHAR` call:
+Incoming bytes on `DUART_RHRB` are parsed on every `CHECKINPUT` or `RECVCHAR` call (with Channel B overrun recovery that resets `ST_MSTATE` on UART FIFO overflow):
 
 * **Mouse Packets (3 Bytes):**
   * **Byte 1 (`0xF8`–`0xFB`):** Relative mouse header (`0xF8 | buttons`, `bit 1` = Left, `bit 0` = Right) stored to `ST_MOUSE_BTN`.
@@ -112,7 +117,7 @@ Incoming bytes on `DUART_RHRB` are parsed on every `CHECKINPUT` or `RECVCHAR` ca
     * **Left (`0x4B`):** `ESC [ D` (`0x1B, 0x5B, 0x44`)
   * **Output Queue:** Translated ASCII characters and multi-byte escape sequences are pushed into a 32-byte circular FIFO (`ST_KBUF`) inside `tsr_state_area`.
 
-#### `tsr_state_area` Layout (64 Bytes, Located via `_EFP_INPUTCHAR` + `'IKBD'` Scan)
+#### `tsr_state_area` Layout (80 Bytes, Located via `_EFP_INPUTCHAR` + `'IKBD'` Scan)
 
 | Offset | Symbol | Size | Description |
 | :--- | :--- | :--- | :--- |
@@ -130,10 +135,14 @@ Incoming bytes on `DUART_RHRB` are parsed on every `CHECKINPUT` or `RECVCHAR` ca
 | `+0x16` | `ST_MOUSE_Y` | 2 B | `int16_t` accumulated mouse Y coordinate |
 | `+0x18` | `ST_MOUSE_BTN` | 1 B | Mouse buttons (`bit 1` = Left, `bit 0` = Right) |
 | `+0x20` | `ST_KBUF` | 32 B | Decoded ASCII / ANSI escape sequence ring buffer |
+| `+0x40` | `ST_OLD_PRINT` | 4 B | Saved ROM `_EFP_PRINT` vector (when Serial console active) |
+| `+0x44` | `ST_OLD_PRINTLN` | 4 B | Saved ROM `_EFP_PRINTLN` vector |
+| `+0x48` | `ST_OLD_PRINTCHAR` | 4 B | Saved ROM `_EFP_PRINTCHAR` vector |
+| `+0x4C` | `ST_OLD_TRAP15` | 4 B | Saved ROM `TRAP #15` (`0x000000BC`) vector |
 
 ### 4. Firmware EFP Vector Hooks
 
-During installation, the loader patches four System Data Block vectors to point to the relocated entry points in upper RAM:
+During installation, the loader patches four System Data Block input vectors to point to the relocated entry points in upper RAM (and optionally hooks `_EFP_PRINT*` + `TRAP #15` when Serial console mode is active—see [`BOOT_OPTIONS.md`](BOOT_OPTIONS.md)):
 
 | Vector Symbol | Role | Target Handler |
 | :--- | :--- | :--- |
@@ -142,7 +151,7 @@ During installation, the loader patches four System Data Block vectors to point 
 | `_EFP_CHECKCHAR` | FW 2.42 active device input poll | `tsr_efp_checkinput` |
 | `_EFP_INPUTCHAR` | FW 2.42 active device character read | `tsr_efp_recvchar` |
 
-Both handlers preserve registers `D1–D3/A0–A1` and return zero-extended 32-bit values in `D0.L` (`0`/`1` for status checks, `0x000000XX` ASCII character for reads).
+Both input handlers preserve registers `D1–D3/A0–A1` and return zero-extended 32-bit values in `D0.L` (`0`/`1` for status checks, `0x000000XX` ASCII character for reads).
 
 ---
 

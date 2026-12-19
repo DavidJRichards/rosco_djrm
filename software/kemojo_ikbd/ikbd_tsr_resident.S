@@ -12,6 +12,15 @@
     .global tsr_state_area
     .global tsr_blob_end
 
+    .global tsr_efp_printchar
+    .global tsr_efp_print
+    .global tsr_efp_println
+    .global tsr_trap15_hook
+
+.equ DUART_TBA,     0x00F00007  | Channel A Transmit Holding Register
+.equ ST_OLD_TRAP15, 28          | 4 bytes: saved ROM TRAP #15 vector (offsets 28..31)
+
+
 | DUART Hardware Register Addresses (XR68C681 on odd byte boundaries)
 .equ DUART_SRA,     0x00F00003
 .equ DUART_RHRA,    0x00F00007
@@ -42,7 +51,12 @@
 .equ ST_MOUSE_Y,    22          | 2 bytes: int16_t accumulated mouse Y
 .equ ST_MOUSE_BTN,  24          | 1 byte:  bit 1 = Left, bit 0 = Right
 .equ ST_MOUSE_PAD,  25          | 1 byte:  reserved/padding
+.equ ST_OLD_TRAP15, 28          | 4 bytes: saved ROM TRAP #15 vector <-- Add here
 .equ ST_KBUF,       32          | 32 bytes: ASCII ring buffer
+.equ ST_OLD_PRINT,     64       | 4 bytes: saved ROM _EFP_PRINT
+.equ ST_OLD_PRINTLN,   68       | 4 bytes: saved ROM _EFP_PRINTLN
+.equ ST_OLD_PRINTCHAR, 72       | 4 bytes: saved ROM _EFP_PRINTCHAR
+.equ ST_OLD_TRAP15,    76       | 4 bytes: saved ROM TRAP #15
 
 tsr_blob_start:
 | ----------------------------------------------------------------------------
@@ -188,6 +202,108 @@ tsr_irq3_hook:
     move.l  (%sp)+, (%sp)
     rts
 | ----------------------------------------------------------------------------
+| Resident Serial Output Vectors (DUART Channel A) for Boot Serial Console Mode
+| ----------------------------------------------------------------------------
+ser_tx_d0:
+.stx_wait:
+    btst    #2, DUART_SRA               | Wait for Channel A TxRDY
+    beq.s   .stx_wait
+    move.b  %d0, DUART_TBA
+    rts
+
+tsr_efp_printchar:
+    bra.s   ser_tx_d0
+
+tsr_efp_print:
+    movem.l %d0/%a0, -(%sp)
+.sp_loop:
+    move.b  (%a0)+, %d0
+    beq.s   .sp_done
+    bsr.s   ser_tx_d0
+    bra.s   .sp_loop
+.sp_done:
+    movem.l (%sp)+, %d0/%a0
+    rts
+
+tsr_efp_println:
+    bsr.s   tsr_efp_print
+    move.l  %d0, -(%sp)
+    moveq   #13, %d0
+    bsr.s   ser_tx_d0
+    moveq   #10, %d0
+    bsr.s   ser_tx_d0
+    move.l  (%sp)+, %d0
+    rts
+
+tsr_trap15_hook:
+    cmp.b   #14, %d0                    | Task 14: Print null-terminated string at (A1)
+    beq.s   .t15_pz
+    cmp.b   #13, %d0                    | Task 13: Print null-terminated string at (A1) + CRLF
+    beq.s   .t15_plnz
+    cmp.b   #6, %d0                     | Task 6:  Print single char in D1.B
+    beq.s   .t15_pc
+    cmp.b   #1, %d0                     | Task 1:  Print D1.W chars at (A1)
+    beq.s   .t15_plen
+    cmp.b   #0, %d0                     | Task 0:  Print D1.W chars at (A1) + CRLF
+    beq.s   .t15_plnlen
+    move.l  %a0, -(%sp)
+    lea     tsr_state_area(%pc), %a0
+    move.l  ST_OLD_TRAP15(%a0), -(%sp)
+    movea.l 4(%sp), %a0
+    move.l  (%sp)+, (%sp)
+    rts
+
+.t15_pc:
+    move.l  %d0, -(%sp)
+    move.b  %d1, %d0
+    bsr.s   ser_tx_d0
+    move.l  (%sp)+, %d0
+    rte
+
+.t15_pz:
+    movem.l %d0/%a0, -(%sp)
+    movea.l %a1, %a0
+    bsr.s   tsr_efp_print
+    movem.l (%sp)+, %d0/%a0
+    rte
+
+.t15_plnz:
+    movem.l %d0/%a0, -(%sp)
+    movea.l %a1, %a0
+    bsr.s   tsr_efp_println
+    movem.l (%sp)+, %d0/%a0
+    rte
+
+.t15_plen:
+    movem.l %d0-%d1/%a1, -(%sp)
+    and.w   #0xFFFF, %d1
+    beq.s   .t15_plen_done
+    subq.w  #1, %d1
+.t15_plen_lp:
+    move.b  (%a1)+, %d0
+    bsr.w   ser_tx_d0
+    dbf     %d1, .t15_plen_lp
+.t15_plen_done:
+    movem.l (%sp)+, %d0-%d1/%a1
+    rte
+
+.t15_plnlen:
+    movem.l %d0-%d1/%a1, -(%sp)
+    and.w   #0xFFFF, %d1
+    beq.s   .t15_plnlen_cr
+    subq.w  #1, %d1
+.t15_plnlen_lp:
+    move.b  (%a1)+, %d0
+    bsr.w   ser_tx_d0
+    dbf     %d1, .t15_plnlen_lp
+.t15_plnlen_cr:
+    moveq   #13, %d0
+    bsr.w   ser_tx_d0
+    moveq   #10, %d0
+    bsr.w   ser_tx_d0
+    movem.l (%sp)+, %d0-%d1/%a1
+    rte
+| ----------------------------------------------------------------------------
 | Helper: Drain DUART Channel B, decode IKBD packets, queue ASCII keys
 | ----------------------------------------------------------------------------
 push_byte:
@@ -207,7 +323,13 @@ pump_ikbd:
     lea     tsr_state_area(%pc), %a0
 
 .pump_loop:
-    btst    #0, DUART_SRB               | Check Channel B RxRDY
+    move.b  DUART_SRB, %d0
+    btst    #5, %d0                     | Check Channel B Overrun Error (OE)
+    beq.s   .chk_rxrdy
+    move.b  #0x40, DUART_CRB            | Clear Channel B error status
+    clr.b   ST_MSTATE(%a0)              | Re-sync IKBD packet state machine
+.chk_rxrdy:
+    btst    #0, %d0                     | Check Channel B RxRDY
     beq.w   .pump_done
 
     moveq   #0, %d0

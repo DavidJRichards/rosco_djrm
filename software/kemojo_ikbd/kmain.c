@@ -16,6 +16,15 @@ extern uint8_t tsr_irq2_isr[];
 extern uint8_t tsr_irq3_hook[];
 extern uint8_t tsr_state_area[];
 
+extern uint8_t tsr_efp_printchar[];
+extern uint8_t tsr_efp_print[];
+extern uint8_t tsr_efp_println[];
+extern uint8_t tsr_trap15_hook[];
+
+#define VDB_XOSERA_BASE_ADDR 0x0000117CUL
+#define VEC_TRAP15_ADDR      0x000000BCUL
+
+
 #define TSR_RESERVE_SZ  0x1000  /* 4 KB TSR block */
 //#define STACK_GUARD_SZ  0x8000  /* Leave 32 KB at top of RAM for firmware & stack */
 #define STAGING_ADDR    0x00080000UL
@@ -147,6 +156,11 @@ static void apply_xosera_text_mode(char mode) {
         return;
     }
 
+    if (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR == 0) {
+        mcPrintln("Xosera not detected; skipping VGA mode.");
+        return;
+    }
+
     xv_prep();
 
     bool wide  = (mode == '2' || mode == '4');
@@ -269,6 +283,80 @@ static const char *select_boot_program(boot_nvram_cfg_t *cfg) {
     return "/SHELL.BIN";
 }
 
+
+static void apply_console_mode(uint32_t tsr_base, char con_mode) {
+    bool has_xosera = (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR != 0);
+
+    if (con_mode == 'V' && !has_xosera) {
+        mcPrintln("Xosera not detected; staying on serial console.");
+        return;
+    }
+
+    if (con_mode == 'S' || !has_xosera) {
+        uint32_t state_off = (uint32_t)(tsr_state_area - tsr_blob_start);
+        uint8_t *st = (uint8_t *)(uintptr_t)(tsr_base + state_off);
+        uint32_t vbr = get_vbr_safe();
+        volatile uint32_t *vec_t15 = (volatile uint32_t *)(uintptr_t)(vbr + VEC_TRAP15_ADDR);
+
+        *(uint32_t *)(st + 64) = (uint32_t)(uintptr_t)_EFP_PRINT;
+        *(uint32_t *)(st + 68) = (uint32_t)(uintptr_t)_EFP_PRINTLN;
+        *(uint32_t *)(st + 72) = (uint32_t)(uintptr_t)_EFP_PRINTCHAR;
+        *(uint32_t *)(st + 76) = *vec_t15;
+
+        _EFP_PRINT     = (void (*)(void))(uintptr_t)(tsr_base + (uint32_t)(tsr_efp_print - tsr_blob_start));
+        _EFP_PRINTLN   = (void (*)(void))(uintptr_t)(tsr_base + (uint32_t)(tsr_efp_println - tsr_blob_start));
+        _EFP_PRINTCHAR = (void (*)(void))(uintptr_t)(tsr_base + (uint32_t)(tsr_efp_printchar - tsr_blob_start));
+        *vec_t15       = tsr_base + (uint32_t)(tsr_trap15_hook - tsr_blob_start);
+        flush_icache_safe();
+
+        mcPrintln("Console routed to DUART Channel A (Serial).");
+    }
+    else {
+        mcPrintln("Console routed to Xosera VGA.");
+    }
+}
+
+static void select_console_at_boot(uint32_t tsr_base, boot_nvram_cfg_t *cfg) {
+    bool has_xosera = (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR != 0);
+    if (!has_xosera) {
+        apply_console_mode(tsr_base, 'S');
+        return;
+    }
+
+    char def_con = cfg->con_mode;
+    char def_str[2] = { def_con, '\0' };
+
+    mcPrintln("");
+    mcPrint("Select Console Output (auto-booting [");
+    mcPrint(def_str);
+    mcPrintln("] in 2s):");
+    mcPrintln("  [A] Auto   (Xosera VGA if present, else Serial)");
+    mcPrintln("  [V] VGA    (Force Xosera VGA)");
+    mcPrintln("  [S] Serial (Force DUART Channel A Serial)");
+    mcPrint("Choice [A/V/S]: ");
+
+    char choice = def_con;
+    bool changed = false;
+
+    for (int i = 0; i < 200; i++) {
+        if (mcCheckchar()) {
+            char c = mcReadchar();
+            if (c == 'a' || c == 'A') { choice = 'A'; changed = (choice != def_con); mcPrintln("A"); break; }
+            if (c == 'v' || c == 'V') { choice = 'V'; changed = (choice != def_con); mcPrintln("V"); break; }
+            if (c == 's' || c == 'S') { choice = 'S'; changed = (choice != def_con); mcPrintln("S"); break; }
+            if (c == '\r' || c == '\n') { mcPrintln(def_str); break; }
+        }
+        mcBusywait(10000);
+    }
+
+    if (changed && cfg->auto_save) {
+        cfg->con_mode = choice;
+        (void)boot_nvram_save(cfg);
+    }
+
+    apply_console_mode(tsr_base, choice);
+}
+
 void kmain(void) {
     mcPrintln("==========================================");
     mcPrintln(" rosco_m68k Kemojo IKBD + RTC IRQ2 TSR    ");
@@ -351,6 +439,7 @@ void kmain(void) {
     }
 
     select_xosera_mode_at_boot(&boot_cfg);
+    select_console_at_boot(tsr_base, &boot_cfg);
 
     const char *boot_path = select_boot_program(&boot_cfg);
     chain_load_binary(tsr_base, boot_path);

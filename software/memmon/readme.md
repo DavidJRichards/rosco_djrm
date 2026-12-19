@@ -25,6 +25,11 @@ An interactive 68000/68030 machine-code monitor, single-line assembler, symbol-a
   * Auto-calibrates CPU delay loops (`rdelay_calibrate()`) for both **8 MHz** and **16 MHz** oscillators.
   * Shares a unified 24C32 I2C EEPROM log driver (`rosco_log.h` / `rosco_log.c`) across `memmon` (`logger`) and standalone `exptest`, persisting up to 408 timestamped **DS18B20** temperature, **DS1307** RTC, and **74HCT541** switch records plus the configured timer period across reboots and program switches.
 
+### Serial Console Redirection (`con serial` / `con vga`)
+* **Xosera Graphics Debugging:** On Firmware v2.42 (`hugerom`), Easy68k (`TRAP #15`) and console output vectors default to Xosera XANSI on the VGA monitor. Running `con serial` intercepts `TRAP #15` output tasks (`0`, `1`, `6`, `13`, `14`) and `_EFP_PRINT` / `_EFP_PRINTLN` / `_EFP_PRINTCHAR` to stream all `memmon` prompts, register dumps, and breakpoint traces directly to DUART Channel A (`115200 bps` serial) while leaving the Xosera VGA display completely undisturbed.
+* **Clean Restoration:** Running `con vga` (or exiting `memmon` with `q`) restores the original firmware vectors.
+* **Source Files:** Implemented in `serial_con.c` and `serial_con.h`.
+
 ## Expansion Hardware Memory Map
 
 | Address | Symbol | Device / Function |
@@ -335,6 +340,7 @@ The diagnostic utility is built against the `rosco_m68k` SDK (`easy68k` + `machi
 | `dis [addr] [lines]` | Disassemble 68000/68030 instructions safely across mapped memory |
 | `go [addr]` | Flush caches and call code at `addr` (default `0x00E10000`) |
 | `partest [ms]` | Walking-1 output sweep (`74HCT574` @ `$F00053`) & live input monitor (`74HCT541` @ `$F00051`) |
+| `con [serial\|vga]` | Route `memmon` console output to DUART Channel A (`serial`) or restore Xosera VGA (`vga`) |
 ## Recent Updates
 
 ### Monitor & Code Execution Tools

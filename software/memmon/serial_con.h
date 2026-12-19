@@ -7,7 +7,7 @@
 void serial_con_enable(void);
 
 /* Restore original firmware EFP console vectors (Xosera VGA) */
-void serial_con_restore(void);
+bool serial_con_restore(void);
 
 /* Query whether serial console override is active */
 bool serial_con_is_active(void);
