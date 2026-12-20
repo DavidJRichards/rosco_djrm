@@ -1,0 +1,1061 @@
+#if 1
+#include <stdio.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+#include <ctype.h>
+#include <sdfat.h>
+#include <machine.h>
+#include "xosera_m68k_api.h"
+#include "ikbd_mouse.h"
+
+#define SCR_W       320
+#define SCR_H       240
+#define CENTER_X    160
+#define CENTER_Y    120
+#define RADIUS      96
+#define RADIUS_SQ   (RADIUS * RADIUS)
+#define INNER_R_SQ  ((RADIUS - 2) * (RADIUS - 2))
+
+#define SCOPE_X0    (CENTER_X - RADIUS)
+#define SCOPE_Y0    (CENTER_Y - RADIUS)
+#define SCOPE_W     (RADIUS * 2)
+#define SCOPE_H     (RADIUS * 2)
+
+#define MAX_XRA_FILES 32
+
+/* 384-step circle so 60 degrees = 64 steps exact (6 x 64 = 384) and 90 degrees = 96 */
+#define CIRCLE_STEPS 384
+
+#if 1
+#define MAX_WEDGE_PIXELS 5200
+
+typedef struct {
+    int16_t  dx;
+    int16_t  dy;
+    uint8_t  r;
+    uint8_t  theta; /* 0..63 within 60-deg wedge */
+    bool     is_rim;
+} wedge_px_t;
+
+static uint8_t    * const tex_buf   = (uint8_t *)0x00200000UL;
+static uint8_t    * const fb_buf    = (uint8_t *)0x00220000UL;
+static wedge_px_t * const wedge_lut = (wedge_px_t *)0x00240000UL;
+static int num_wedge_pixels = 0;
+
+typedef struct {
+    char     magic[4];   /* "XRAW" */
+    uint16_t width;      /* 320 or 424 */
+    uint16_t height;     /* 240 */
+    uint8_t  reserved[8];
+} xraw_header_t;
+#else
+typedef struct {
+    uint8_t  r;          /* Distance from center (0..RADIUS), 255 = outside bezel */
+    uint16_t hex_theta;  /* Angle folded into 60-deg mirror wedge (0..63) */
+    uint16_t oct_theta;  /* Angle folded into 45-deg mirror wedge (0..47) */
+} polar_px_t;
+
+
+/* Precomputed polar map for the 192x192 circular scope (~73 KB in upper RAM) */
+static uint8_t    * const tex_buf   = (uint8_t *)0x00200000UL;
+static uint8_t    * const fb_buf    = (uint8_t *)0x00220000UL;
+static polar_px_t * const polar_lut = (polar_px_t *)0x00240000UL;
+#endif
+
+static const uint16_t ansi_colors[16] = {
+    0x0000, 0x000a, 0x00a0, 0x00aa, 0x0a00, 0x0a0a, 0x0aa0, 0x0aaa,
+    0x0555, 0x055f, 0x05f5, 0x05ff, 0x0f55, 0x0f5f, 0x0ff5, 0x0fff
+};
+
+/* 384-entry 16.16 fixed-point sine table */
+static int32_t sin_lut[CIRCLE_STEPS];
+
+
+static uint16_t pal_buf[256];
+static uint8_t  row_tmp[424];
+
+static char xra_files[MAX_XRA_FILES][32];
+static int  num_xra_files = 0;
+static int  cur_xra_idx   = 0;
+static bool sd_ready      = false;
+
+static void build_sin_lut(void) {
+    /* Half-wave = 192 steps; 4 * q * (192 - q) / (192 * 192) scaled to 65536 */
+    for (int i = 0; i < CIRCLE_STEPS; i++) {
+        int q = (i < 192) ? i : (i - 192);
+        /* 65536 * 4 / (192 * 192) = 262144 / 36864 = 64 / 9 */
+        int32_t p = ((int32_t)q * (int32_t)(192 - q) * 64) / 9;
+        /* Bhaskara refinement for high accuracy */
+        int32_t val = (p * 4 + ((p >> 8) * (p >> 8)) / 4) / 5;
+        sin_lut[i] = (i >= 192) ? -val : val;
+    }
+}
+
+static inline int32_t fp_sin(int angle) {
+    int a = angle % CIRCLE_STEPS;
+    if (a < 0) a += CIRCLE_STEPS;
+    return sin_lut[a];
+}
+
+static inline int32_t fp_cos(int angle) {
+    return fp_sin(angle + 96); /* +90 degrees = +96 steps */
+}
+
+/* Integer atan2 returning 0..383 around full circle */
+static int int_atan2_384(int y, int x) {
+    if (x == 0 && y == 0) return 0;
+    int ax = (x < 0) ? -x : x;
+    int ay = (y < 0) ? -y : y;
+
+    /* First octant angle in 0..48 (0..45 degrees) using rational approximation */
+    int oct;
+    if (ax >= ay) {
+        /* 48 * (ay/ax) * (1 - 0.273 * (1 - ay/ax)) */
+        int32_t r_fp = ((int32_t)ay << 12) / ax; /* 0..4096 */
+        int32_t corr = 4096 - ((1118 * (4096 - r_fp)) >> 12);
+        oct = (int)((48 * ((r_fp * corr) >> 12) + 2048) >> 12);
+    } else {
+        int32_t r_fp = ((int32_t)ax << 12) / ay;
+        int32_t corr = 4096 - ((1118 * (4096 - r_fp)) >> 12);
+        oct = 48 - (int)((48 * ((r_fp * corr) >> 12) + 2048) >> 12);
+    }
+
+    int ang;
+    if (x >= 0 && y >= 0)      ang = oct;
+    else if (x < 0 && y >= 0)  ang = 192 - oct;
+    else if (x < 0 && y < 0)   ang = 192 + oct;
+    else                       ang = 384 - oct;
+
+    if (ang >= CIRCLE_STEPS) ang -= CIRCLE_STEPS;
+    return ang;
+}
+
+static uint8_t int_sqrt(int n) {
+    if (n <= 0) return 0;
+    int x = n;
+    int y = (x + 1) >> 1;
+    while (y < x) {
+        x = y;
+        y = (x + n / x) >> 1;
+    }
+    return (uint8_t)x;
+}
+
+#if 1
+static void build_polar_lut(void) {
+    num_wedge_pixels = 0;
+    /* tan(60 deg) = sqrt(3) ~= 443 / 256 */
+    for (int dy = 0; dy < RADIUS; dy++) {
+        for (int dx = 0; dx < RADIUS; dx++) {
+            if (dy * 256 > dx * 443) continue;
+            int r2 = dx * dx + dy * dy;
+            if (r2 > RADIUS_SQ) continue;
+            if (num_wedge_pixels >= MAX_WEDGE_PIXELS) break;
+
+            wedge_px_t *w = &wedge_lut[num_wedge_pixels++];
+            w->dx     = (int16_t)dx;
+            w->dy     = (int16_t)dy;
+            w->r      = int_sqrt(r2);
+            w->is_rim = (r2 > INNER_R_SQ);
+
+            int theta = int_atan2_384(dy, dx);
+            if (theta > 63) theta = 63;
+            w->theta  = (uint8_t)theta;
+        }
+    }
+}
+#else
+static void build_polar_lut(void) {
+    for (int py = 0; py < SCOPE_H; py++) {
+        int dy = py - RADIUS;
+        for (int px = 0; px < SCOPE_W; px++) {
+            int dx = px - RADIUS;
+            int r2 = dx * dx + dy * dy;
+            polar_px_t *cell = &polar_lut[py * SCOPE_W + px];
+
+            if (r2 > RADIUS_SQ) {
+                cell->r = 255;
+                cell->hex_theta = 0;
+                cell->oct_theta = 0;
+            } else {
+                cell->r = int_sqrt(r2);
+                int theta = int_atan2_384(dy, dx); /* 0..383 */
+
+                /* 6-point hexagonal symmetry: six 60-degree wedges (64 steps each) */
+                int hex_sector = theta >> 6;       /* 0..5 */
+                int hex_local  = theta & 63;       /* 0..63 */
+                cell->hex_theta = (uint16_t)((hex_sector & 1) ? (63 - hex_local) : hex_local);
+
+                /* 8-point octagonal symmetry: eight 45-degree wedges (48 steps each) */
+                int oct_sector = theta / 48;       /* 0..7 */
+                int oct_local  = theta % 48;       /* 0..47 */
+                cell->oct_theta = (uint16_t)((oct_sector & 1) ? (47 - oct_local) : oct_local);
+            }
+        }
+    }
+}
+#endif
+static void generate_fallback_stained_glass(void) {
+    pal_buf[0] = 0x0000;
+    for (int i = 1; i < 256; i++) {
+        int sector = (i - 1) >> 6;
+        int shade  = ((i - 1) & 63) >> 2;
+        uint16_t r = 0, g = 0, b = 0;
+        switch (sector) {
+            case 0: r = shade >> 2; g = shade >> 1; b = shade;      break;
+            case 1: r = shade;      g = (shade * 3) >> 2; b = 1;    break;
+            case 2: r = shade;      g = shade >> 2; b = shade >> 1; break;
+            default: r = shade >> 2; g = shade;     b = shade >> 1; break;
+        }
+        pal_buf[i] = (uint16_t)(((r & 0xFU) << 8) | ((g & 0xFU) << 4) | (b & 0xFU));
+    }
+
+    for (int y = 0; y < SCR_H; y++) {
+        for (int x = 0; x < SCR_W; x++) {
+            int u = (x * 7 + y * 3) ^ ((x >> 3) * 19);
+            int v = (y * 7 - x * 3) ^ ((y >> 3) * 23);
+            int wx = x + (v & 15);
+            int wy = y + (u & 15);
+            int cell_x = wx & 31;
+            int cell_y = wy & 31;
+            if (cell_x < 2 || cell_y < 2) {
+                tex_buf[y * SCR_W + x] = 0;
+            } else {
+                int sector = ((wx >> 5) + (wy >> 5) * 3) & 3;
+                int dx = cell_x - 16;
+                int dy = cell_y - 16;
+                int shade = 63 - ((dx * dx + dy * dy) >> 3);
+                if (shade < 8) shade = 8;
+                if (shade > 63) shade = 63;
+                tex_buf[y * SCR_W + x] = (uint8_t)(1 + (sector << 6) + shade);
+            }
+        }
+    }
+}
+
+static bool has_xra_ext(const char *name) {
+    size_t len = strlen(name);
+    if (len < 5) return false;
+    return (name[len - 4] == '.' &&
+            toupper((unsigned char)name[len - 3]) == 'X' &&
+            toupper((unsigned char)name[len - 2]) == 'R' &&
+            toupper((unsigned char)name[len - 1]) == 'A');
+}
+
+static bool str_eq_nocase(const char *a, const char *b) {
+    while (*a && *b) {
+        if (toupper((unsigned char)*a) != toupper((unsigned char)*b)) {
+            return false;
+        }
+        a++;
+        b++;
+    }
+    return (*a == '\0' && *b == '\0');
+}
+
+__attribute__((noinline)) static void scan_sd_xra_files(void) {
+    num_xra_files = 0;
+    if (!SD_check_support() || !SD_FAT_initialize()) {
+        sd_ready = false;
+        return;
+    }
+    sd_ready = true;
+
+    uint32_t sd_scratch[256];
+    memset(sd_scratch, 0, sizeof(sd_scratch));
+
+    FL_DIR *dirstat = (FL_DIR *)&sd_scratch[0];
+    struct fs_dir_ent *dirent = (struct fs_dir_ent *)&sd_scratch[32];
+
+    if (fl_opendir("/", dirstat)) {
+        while (fl_readdir(dirstat, dirent) == 0 && num_xra_files < MAX_XRA_FILES) {
+            if (!dirent->is_dir && has_xra_ext(dirent->filename)) {
+                snprintf(xra_files[num_xra_files], sizeof(xra_files[0]), "/%s", dirent->filename);
+                num_xra_files++;
+            }
+        }
+        fl_closedir(dirstat);
+    }
+
+    for (int i = 1; i < num_xra_files; i++) {
+        if (str_eq_nocase(xra_files[i], "/FLAMM.XRA")) {
+            char tmp[32];
+            memcpy(tmp, xra_files[0], sizeof(tmp));
+            memcpy(xra_files[0], xra_files[i], sizeof(tmp));
+            memcpy(xra_files[i], tmp, sizeof(tmp));
+            break;
+        }
+    }
+}
+
+static bool load_xra_texture(const char *path) {
+    if (!sd_ready) return false;
+    FILE *f = fl_fopen(path, "rb");
+    if (!f) return false;
+
+    xraw_header_t hdr;
+    if (fl_fread(&hdr, 1, sizeof(hdr), f) != sizeof(hdr) ||
+        hdr.magic[0] != 'X' || hdr.magic[1] != 'R' ||
+        hdr.magic[2] != 'A' || hdr.magic[3] != 'W') {
+        fl_fclose(f);
+        return false;
+    }
+
+    if ((hdr.width != 320 && hdr.width != 424) || hdr.height != 240) {
+        fl_fclose(f);
+        return false;
+    }
+
+    if (fl_fread(pal_buf, 1, 512, f) != 512) {
+        fl_fclose(f);
+        return false;
+    }
+    pal_buf[0] = 0x0000;
+
+    if (hdr.width == 320) {
+        size_t got = fl_fread(tex_buf, 1, SCR_W * SCR_H, f);
+        fl_fclose(f);
+        return (got == SCR_W * SCR_H);
+    } else {
+        int x_skip = (424 - SCR_W) / 2;
+        for (int y = 0; y < SCR_H; y++) {
+            if (fl_fread(row_tmp, 1, 424, f) != 424) {
+                fl_fclose(f);
+                return false;
+            }
+            memcpy(&tex_buf[y * SCR_W], &row_tmp[x_skip], SCR_W);
+        }
+        fl_fclose(f);
+        return true;
+    }
+}
+
+static void upload_palette(void) {
+    xv_prep();
+    xmem_setw_next_addr(XR_COLOR_A_ADDR);
+    for (uint16_t i = 0; i < 256; i++) {
+        xmem_setw_next(pal_buf[i]);
+    }
+}
+
+static void init_xosera_320x240_8bpp(uint16_t *orig_width, uint16_t *orig_tile_ctrl) {
+    xv_prep();
+    *orig_width     = xosera_vid_width();
+    *orig_tile_ctrl = xreg_getw(PA_TILE_CTRL);
+
+    if (xosera_vid_width() != 640) {
+        xosera_init(XINIT_CONFIG_640x480);
+    }
+
+    xwait_not_vblank();
+    xwait_vblank();
+
+    xreg_setw(PA_GFX_CTRL, 0x0080);
+    xreg_setw(PB_GFX_CTRL, 0x0080);
+    xreg_setw(VID_CTRL, 0x0000);
+    xreg_setw(VID_LEFT, 0);
+    xreg_setw(VID_RIGHT, xosera_vid_width());
+
+    upload_palette();
+
+    xm_setbl(SYS_CTRL, 0x0F);
+    xm_setw(WR_INCR, 0x0001);
+    xm_setw(WR_ADDR, 0x0000);
+    for (uint32_t i = 0; i < (SCR_W * SCR_H) / 2; i++) {
+        xm_setw(DATA, 0x0000);
+    }
+    memset(fb_buf, 0, SCR_W * SCR_H);
+
+    xreg_setw(PA_TILE_CTRL, 0x000F);
+    xreg_setw(PA_DISP_ADDR, 0x0000);
+    xreg_setw(PA_LINE_LEN, SCR_W / 2);
+    xreg_setw(PA_HV_FSCALE, 0x0000);
+    xreg_setw(PA_H_SCROLL, 0x0000);
+    xreg_setw(PA_V_SCROLL, 0x0000);
+
+    xwait_vblank();
+    xreg_setw(PA_GFX_CTRL, 0x0065);
+}
+
+static void restore_text_console(uint16_t orig_width, uint16_t orig_tile_ctrl) {
+    xv_prep();
+
+    xm_setbh(SYS_CTRL, 0x07);
+    xreg_setw(COPP_CTRL, 0x0000);
+    xm_setbl(INT_CTRL, INT_CTRL_CLEAR_ALL_F);
+
+    if (xosera_vid_width() != orig_width) {
+        uint8_t orig_cfg = (orig_width == 848) ? XINIT_CONFIG_848x480 : XINIT_CONFIG_640x480;
+        xosera_init(orig_cfg);
+    }
+
+    xwait_not_vblank();
+    xwait_vblank();
+
+    xreg_setw(VID_CTRL, 0x0008);
+    xreg_setw(VID_LEFT, 0);
+    xreg_setw(VID_RIGHT, xosera_vid_width());
+
+    xreg_setw(PA_GFX_CTRL, 0x0000);
+    xreg_setw(PA_TILE_CTRL, 0x000F);
+    xreg_setw(PA_DISP_ADDR, 0x0000);
+    xreg_setw(PA_LINE_LEN, xosera_vid_width() / 8);
+    xreg_setw(PA_HV_FSCALE, 0x0000);
+    xreg_setw(PA_H_SCROLL, 0x0000);
+    xreg_setw(PA_V_SCROLL, 0x0000);
+
+    xreg_setw(PB_GFX_CTRL, 0x0080);
+
+    xmem_setw_next_addr(XR_COLOR_A_ADDR);
+    for (uint16_t i = 0; i < 16; i++) {
+        xmem_setw_next(ansi_colors[i]);
+    }
+
+    while (mcCheckchar()) {
+        mcReadchar();
+    }
+    printf("\033c");
+    if ((orig_tile_ctrl & 0x000F) == 0x0007) {
+        printf("\033)\033[2J\033[H");
+    }
+}
+
+/* Precompute 64-entry radial cos/sin table per frame (only 64 multiplies total per frame!) */
+static int32_t wedge_cos[64];
+static int32_t wedge_sin[64];
+
+static void render_kaleidoscope(int u_center, int v_center, int angle, int32_t zoom_fp, bool hex_mode) {
+    int wedge_steps = hex_mode ? 64 : 48;
+    for (int t = 0; t < wedge_steps; t++) {
+        wedge_cos[t] = (fp_cos(angle + t) * zoom_fp) >> 16;
+        wedge_sin[t] = (fp_sin(angle + t) * zoom_fp) >> 16;
+    }
+
+    int u0 = u_center % (SCR_W * 2);
+    if (u0 < 0) u0 += SCR_W * 2;
+    int v0 = v_center % (SCR_H * 2);
+    if (v0 < 0) v0 += SCR_H * 2;
+
+    const wedge_px_t *w = wedge_lut;
+    for (int i = 0; i < num_wedge_pixels; i++, w++) {
+        uint8_t t = w->theta;
+        if (!hex_mode && t >= 48) continue; /* 8-point octant uses 0..45 deg (0..47) */
+
+        uint8_t col;
+        if (w->is_rim) {
+            col = 255;
+        } else {
+            int tu = u0 + (int)((w->r * wedge_cos[t]) >> 16);
+            int tv = v0 + (int)((w->r * wedge_sin[t]) >> 16);
+
+            if (tu < 0) tu = -tu;
+            if (tu >= SCR_W * 2) tu -= SCR_W * 2;
+            if (tu >= SCR_W) tu = (SCR_W * 2 - 1) - tu;
+
+            if (tv < 0) tv = -tv;
+            if (tv >= SCR_H * 2) tv -= SCR_H * 2;
+            if (tv >= SCR_H) tv = (SCR_H * 2 - 1) - tv;
+
+            col = tex_buf[tv * SCR_W + tu];
+        }
+
+        int x = w->dx;
+        int y = w->dy;
+
+        if (hex_mode) {
+            /* 6-point hexagonal symmetry (60-deg wedges) */
+            fb_buf[(CENTER_Y + y) * SCR_W + (CENTER_X + x)] = col;
+            fb_buf[(CENTER_Y - y) * SCR_W + (CENTER_X + x)] = col;
+
+            int x_half = x >> 1;
+            int y_half = y >> 1;
+            int x_s3   = (x * 222) >> 8;
+            int y_s3   = (y * 222) >> 8;
+
+            int x1 = -x_half - y_s3;
+            int y1 =  x_s3   - y_half;
+            fb_buf[(CENTER_Y + y1) * SCR_W + (CENTER_X + x1)] = col;
+            fb_buf[(CENTER_Y - y1) * SCR_W + (CENTER_X + x1)] = col;
+
+            int x2 = -x_half + y_s3;
+            int y2 = -x_s3   - y_half;
+            fb_buf[(CENTER_Y + y2) * SCR_W + (CENTER_X + x2)] = col;
+            fb_buf[(CENTER_Y - y2) * SCR_W + (CENTER_X + x2)] = col;
+        } else {
+            /* 8-point octagonal symmetry (45-deg octants) */
+            fb_buf[(CENTER_Y + y) * SCR_W + (CENTER_X + x)] = col;
+            fb_buf[(CENTER_Y - y) * SCR_W + (CENTER_X + x)] = col;
+            fb_buf[(CENTER_Y + y) * SCR_W + (CENTER_X - x)] = col;
+            fb_buf[(CENTER_Y - y) * SCR_W + (CENTER_X - x)] = col;
+
+            fb_buf[(CENTER_Y + x) * SCR_W + (CENTER_X + y)] = col;
+            fb_buf[(CENTER_Y + x) * SCR_W + (CENTER_X - y)] = col;
+            fb_buf[(CENTER_Y - x) * SCR_W + (CENTER_X + y)] = col;
+            fb_buf[(CENTER_Y - x) * SCR_W + (CENTER_X - y)] = col;
+        }
+    }
+}
+
+static void present_scope(void) {
+    xv_prep();
+    xwait_not_vblank();
+    xwait_vblank();
+
+    const uint16_t words_per_row = SCOPE_W / 2;
+    xm_setw(WR_INCR, 0x0001);
+    for (int py = SCOPE_Y0; py < SCOPE_Y0 + SCOPE_H; py++) {
+        uint16_t vram_addr = (uint16_t)(py * (SCR_W / 2) + (SCOPE_X0 / 2));
+        xm_setw(WR_ADDR, vram_addr);
+        const uint16_t *wptr = (const uint16_t *)(const void *)&fb_buf[py * SCR_W + SCOPE_X0];
+        for (uint16_t i = 0; i < words_per_row; i++) {
+            xm_setw(DATA, *wptr++);
+        }
+    }
+}
+
+int kmain(void) {
+    build_sin_lut();
+    build_polar_lut();
+    generate_fallback_stained_glass();
+    scan_sd_xra_files();
+    if (num_xra_files > 0) {
+        (void)load_xra_texture(xra_files[0]);
+    }
+
+    mouse_t mouse;
+    bool has_mouse = mouse_init(&mouse, SCR_W, SCR_H);
+
+    uint16_t orig_width = 0, orig_tile_ctrl = 0;
+    init_xosera_320x240_8bpp(&orig_width, &orig_tile_ctrl);
+
+    int     angle_fp  = 0;        /* 8.8 fixed-point angle in 384-step circle */
+    int     u_fp      = 160 << 8;
+    int     v_fp      = 110 << 8;
+    int32_t zoom_fp   = 0x00010000L;
+    bool    auto_spin = true;
+    bool    hex_mode  = true;     /* Classic 6-point hexagonal kaleidoscope */
+
+    int prev_mx = mouse.x;
+    int prev_my = mouse.y;
+
+    while (true) {
+        if (has_mouse) {
+            mouse_update(&mouse);
+            int dx = mouse.x - prev_mx;
+            int dy = mouse.y - prev_my;
+            prev_mx = mouse.x;
+            prev_my = mouse.y;
+
+            if (dx != 0 || dy != 0) {
+                angle_fp += dx * 64;
+                u_fp     += dx << 8;
+                v_fp     += dy << 8;
+            }
+
+            if (mouse_pressed(&mouse, MOUSE_BTN_LEFT)) {
+                if (num_xra_files > 1) {
+                    cur_xra_idx = (cur_xra_idx + 1) % num_xra_files;
+                    if (load_xra_texture(xra_files[cur_xra_idx])) {
+                        upload_palette();
+                    }
+                } else {
+                    auto_spin = !auto_spin;
+                }
+            }
+
+            if (mouse_pressed(&mouse, MOUSE_BTN_RIGHT)) {
+                auto_spin = !auto_spin;
+            }
+        }
+
+#if 1
+        if (auto_spin) {
+            angle_fp += 256;   /* 1 full angle step per frame (~60 steps/sec) */
+            u_fp     += 192;   /* 0.75 px/frame smooth glide across the engraving */
+            v_fp     += 128;   /* 0.50 px/frame */
+        }
+#else
+        if (auto_spin) {
+            angle_fp += 96;
+            u_fp     += 48;
+            v_fp     += 32;
+        }
+#endif
+        if (mcCheckchar()) {
+            char c = (char)mcReadchar();
+            if (c == 'q' || c == 'Q') break;
+            if (c == ' ') auto_spin = !auto_spin;
+            if (c == 'm' || c == 'M') {
+                hex_mode = !hex_mode;
+                memset(fb_buf, 0, SCR_W * SCR_H);
+            }
+            if (c == '+' || c == '=') {
+                if (zoom_fp > 0x00006000L) zoom_fp -= 0x00001000L;
+            }
+            if (c == '-' || c == '_') {
+                if (zoom_fp < 0x00020000L) zoom_fp += 0x00001000L;
+            }
+            if ((c == 'n' || c == 'N') && num_xra_files > 0) {
+                cur_xra_idx = (cur_xra_idx + 1) % num_xra_files;
+                if (load_xra_texture(xra_files[cur_xra_idx])) {
+                    upload_palette();
+                }
+            }
+        }
+
+        render_kaleidoscope(u_fp >> 8, v_fp >> 8, angle_fp >> 8, zoom_fp, hex_mode);
+        present_scope();
+    }
+
+    restore_text_console(orig_width, orig_tile_ctrl);
+    return 0;
+}
+
+#else
+#include <stdio.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+#include <ctype.h>
+#include <sdfat.h>
+#include <machine.h>
+#include "xosera_m68k_api.h"
+#include "ikbd_mouse.h"
+
+#define SCR_W       320
+#define SCR_H       240
+#define CENTER_X    160
+#define CENTER_Y    120
+#define RADIUS      114
+#define RADIUS_SQ   (RADIUS * RADIUS)
+
+#define SCOPE_X0    (CENTER_X - RADIUS)
+#define SCOPE_Y0    (CENTER_Y - RADIUS)
+#define SCOPE_W     (RADIUS * 2)
+#define SCOPE_H     (RADIUS * 2)
+
+#define MAX_XRA_FILES 32
+
+typedef struct {
+    char     magic[4];   /* "XRAW" */
+    uint16_t width;      /* 320 or 424 */
+    uint16_t height;     /* 240 */
+    uint8_t  reserved[8];
+} xraw_header_t;
+
+static const uint16_t ansi_colors[16] = {
+    0x0000, 0x000a, 0x00a0, 0x00aa, 0x0a00, 0x0a0a, 0x0aa0, 0x0aaa,
+    0x0555, 0x055f, 0x05f5, 0x05ff, 0x0f55, 0x0f5f, 0x0ff5, 0x0fff
+};
+
+static int32_t  sin_lut[256];
+/* Place 320x240 8bpp buffers in upper RAM (well above 0x28000 shell & below 0x4EF000 TSR) */
+static uint8_t * const tex_buf = (uint8_t *)0x00200000UL;
+static uint8_t * const fb_buf  = (uint8_t *)0x00220000UL;
+static uint16_t pal_buf[256];
+static uint8_t  row_tmp[424];
+
+//static uint32_t          sd_dirstat_pad[16];
+//static struct fs_dir_ent sd_dirent;
+
+static char xra_files[MAX_XRA_FILES][32];
+static int  num_xra_files = 0;
+static int  cur_xra_idx   = 0;
+static bool sd_ready      = false;
+
+static void build_sin_lut(void) {
+    for (int i = 0; i < 256; i++) {
+        int q = i & 127;
+        int32_t val = (int32_t)q * (int32_t)(128 - q) * 16;
+        val = (val * 4 + ((val >> 8) * (val >> 8)) / 4) / 5;
+        sin_lut[i] = (i & 128) ? -val : val;
+    }
+}
+
+static inline int32_t fp_sin(uint8_t angle) { return sin_lut[angle]; }
+static inline int32_t fp_cos(uint8_t angle) { return sin_lut[(uint8_t)(angle + 64U)]; }
+
+static void generate_fallback_stained_glass(void) {
+    pal_buf[0] = 0x0000;
+    for (int i = 1; i < 256; i++) {
+        int sector = (i - 1) / 51;
+        int shade  = ((i - 1) % 51) * 15 / 50;
+        uint16_t r = 0, g = 0, b = 0;
+        switch (sector) {
+            case 0: r = shade / 3; g = shade / 2; b = shade;     break;
+            case 1: r = shade;     g = (shade * 3) / 4; b = 1;   break;
+            case 2: r = shade;     g = shade / 5; b = shade / 3; break;
+            case 3: r = shade / 4; g = shade;     b = shade / 2; break;
+            default: r = (shade * 3) / 4; g = shade / 4; b = shade; break;
+        }
+        pal_buf[i] = (uint16_t)(((r & 0xFU) << 8) | ((g & 0xFU) << 4) | (b & 0xFU));
+    }
+
+    for (int y = 0; y < SCR_H; y++) {
+        for (int x = 0; x < SCR_W; x++) {
+            int u = (x * 7 + y * 3) ^ ((x >> 3) * 19);
+            int v = (y * 7 - x * 3) ^ ((y >> 3) * 23);
+            int cell_x = (x + (v & 15)) % 28;
+            int cell_y = (y + (u & 15)) % 28;
+            if (cell_x < 2 || cell_y < 2) {
+                tex_buf[y * SCR_W + x] = 0;
+            } else {
+                int sector = (((x + (v & 15)) / 28) + ((y + (u & 15)) / 28) * 3) % 5;
+                if (sector < 0) sector += 5;
+                int dist = (cell_x - 14) * (cell_x - 14) + (cell_y - 14) * (cell_y - 14);
+                int shade = 50 - (dist / 6);
+                if (shade < 8) shade = 8;
+                if (shade > 50) shade = 50;
+                tex_buf[y * SCR_W + x] = (uint8_t)(1 + sector * 51 + shade);
+            }
+        }
+    }
+}
+
+static bool has_xra_ext(const char *name) {
+    size_t len = strlen(name);
+    if (len < 5) return false;
+    return (name[len - 4] == '.' &&
+            toupper((unsigned char)name[len - 3]) == 'X' &&
+            toupper((unsigned char)name[len - 2]) == 'R' &&
+            toupper((unsigned char)name[len - 1]) == 'A');
+}
+
+static bool str_eq_nocase(const char *a, const char *b) {
+    while (*a && *b) {
+        if (toupper((unsigned char)*a) != toupper((unsigned char)*b)) {
+            return false;
+        }
+        a++;
+        b++;
+    }
+    return (*a == '\0' && *b == '\0');
+}
+
+__attribute__((noinline)) static void scan_sd_xra_files(void) {
+    num_xra_files = 0;
+    if (!SD_check_support() || !SD_FAT_initialize()) {
+        mcPrintln("SD init failed - using fallback");
+        sd_ready = false;
+        return;
+    }
+    sd_ready = true;
+
+    /* 1024-byte aligned stack scratch buffer prevents any struct size mismatch */
+    uint32_t sd_scratch[256];
+    memset(sd_scratch, 0, sizeof(sd_scratch));
+
+    FL_DIR *dirstat = (FL_DIR *)&sd_scratch[0];
+    struct fs_dir_ent *dirent = (struct fs_dir_ent *)&sd_scratch[32];
+
+    if (fl_opendir("/", dirstat)) {
+        while (fl_readdir(dirstat, dirent) == 0 && num_xra_files < MAX_XRA_FILES) {
+            if (!dirent->is_dir && has_xra_ext(dirent->filename)) {
+                snprintf(xra_files[num_xra_files], sizeof(xra_files[0]), "/%s", dirent->filename);
+                mcPrintln(xra_files[num_xra_files]);
+                num_xra_files++;
+            }
+        }
+        fl_closedir(dirstat);
+    }
+
+    for (int i = 1; i < num_xra_files; i++) {
+        if (str_eq_nocase(xra_files[i], "/FLAMM.XRA")) {
+            char tmp[32];
+            memcpy(tmp, xra_files[0], sizeof(tmp));
+            memcpy(xra_files[0], xra_files[i], sizeof(tmp));
+            memcpy(xra_files[i], tmp, sizeof(tmp));
+            break;
+        }
+    }
+}
+
+static bool load_xra_texture(const char *path) {
+    if (!sd_ready) return false;
+    FILE *f = fl_fopen(path, "rb");
+    if (!f) return false;
+
+    xraw_header_t hdr;
+    if (fl_fread(&hdr, 1, sizeof(hdr), f) != sizeof(hdr) ||
+        hdr.magic[0] != 'X' || hdr.magic[1] != 'R' ||
+        hdr.magic[2] != 'A' || hdr.magic[3] != 'W') {
+        fl_fclose(f);
+        return false;
+    }
+
+    if ((hdr.width != 320 && hdr.width != 424) || hdr.height != 240) {
+        fl_fclose(f);
+        return false;
+    }
+
+    if (fl_fread(pal_buf, 1, 512, f) != 512) {
+        fl_fclose(f);
+        return false;
+    }
+    pal_buf[0] = 0x0000; /* Keep index 0 pure black for outer circular aperture */
+
+    if (hdr.width == 320) {
+        size_t got = fl_fread(tex_buf, 1, SCR_W * SCR_H, f);
+        fl_fclose(f);
+        return (got == SCR_W * SCR_H);
+    } else {
+        /* Center-crop 424x240 widescreen .XRA into 320x240 texture buffer */
+        int x_skip = (424 - SCR_W) / 2;
+        for (int y = 0; y < SCR_H; y++) {
+            if (fl_fread(row_tmp, 1, 424, f) != 424) {
+                fl_fclose(f);
+                return false;
+            }
+            memcpy(&tex_buf[y * SCR_W], &row_tmp[x_skip], SCR_W);
+        }
+        fl_fclose(f);
+        return true;
+    }
+}
+
+static void upload_palette(void) {
+    xv_prep();
+    xmem_setw_next_addr(XR_COLOR_A_ADDR);
+    for (uint16_t i = 0; i < 256; i++) {
+        xmem_setw_next(pal_buf[i]);
+    }
+}
+
+static void init_xosera_320x240_8bpp(uint16_t *orig_width, uint16_t *orig_tile_ctrl) {
+    xv_prep();
+    *orig_width     = xosera_vid_width();
+    *orig_tile_ctrl = xreg_getw(PA_TILE_CTRL);
+
+    if (xosera_vid_width() != 640) {
+        xosera_init(XINIT_CONFIG_640x480);
+    }
+
+    xwait_not_vblank();
+    xwait_vblank();
+
+    xreg_setw(PA_GFX_CTRL, 0x0080);
+    xreg_setw(PB_GFX_CTRL, 0x0080);
+    xreg_setw(VID_CTRL, 0x0000);
+    xreg_setw(VID_LEFT, 0);
+    xreg_setw(VID_RIGHT, xosera_vid_width());
+
+    upload_palette();
+
+    /* Clear VRAM framebuffer */
+    xm_setbl(SYS_CTRL, 0x0F);
+    xm_setw(WR_INCR, 0x0001);
+    xm_setw(WR_ADDR, 0x0000);
+    for (uint32_t i = 0; i < (SCR_W * SCR_H) / 2; i++) {
+        xm_setw(DATA, 0x0000);
+    }
+    memset(fb_buf, 0, SCR_W * SCR_H);
+
+    xreg_setw(PA_TILE_CTRL, 0x000F);
+    xreg_setw(PA_DISP_ADDR, 0x0000);
+    xreg_setw(PA_LINE_LEN, SCR_W / 2);
+    xreg_setw(PA_HV_FSCALE, 0x0000);
+    xreg_setw(PA_H_SCROLL, 0x0000);
+    xreg_setw(PA_V_SCROLL, 0x0000);
+
+    xwait_vblank();
+    xreg_setw(PA_GFX_CTRL, 0x0065);
+}
+
+static void restore_text_console(uint16_t orig_width, uint16_t orig_tile_ctrl) {
+    xv_prep();
+
+    xm_setbh(SYS_CTRL, 0x07);
+    xreg_setw(COPP_CTRL, 0x0000);
+    xm_setbl(INT_CTRL, INT_CTRL_CLEAR_ALL_F);
+
+    if (xosera_vid_width() != orig_width) {
+        uint8_t orig_cfg = (orig_width == 848) ? XINIT_CONFIG_848x480 : XINIT_CONFIG_640x480;
+        xosera_init(orig_cfg);
+    }
+
+    xwait_not_vblank();
+    xwait_vblank();
+
+    xreg_setw(VID_CTRL, 0x0008);
+    xreg_setw(VID_LEFT, 0);
+    xreg_setw(VID_RIGHT, xosera_vid_width());
+
+    xreg_setw(PA_GFX_CTRL, 0x0000);
+    xreg_setw(PA_TILE_CTRL, 0x000F);
+    xreg_setw(PA_DISP_ADDR, 0x0000);
+    xreg_setw(PA_LINE_LEN, xosera_vid_width() / 8);
+    xreg_setw(PA_HV_FSCALE, 0x0000);
+    xreg_setw(PA_H_SCROLL, 0x0000);
+    xreg_setw(PA_V_SCROLL, 0x0000);
+
+    xreg_setw(PB_GFX_CTRL, 0x0080);
+
+    xmem_setw_next_addr(XR_COLOR_A_ADDR);
+    for (uint16_t i = 0; i < 16; i++) {
+        xmem_setw_next(ansi_colors[i]);
+    }
+
+    while (mcCheckchar()) {
+        mcReadchar();
+    }
+    printf("\033c");
+    if ((orig_tile_ctrl & 0x000F) == 0x0007) {
+        printf("\033)\033[2J\033[H");
+    }
+}
+
+static void render_kaleidoscope(int32_t u_center, int32_t v_center, uint8_t angle, int32_t zoom_fp) {
+    int32_t ca = (fp_cos(angle) * zoom_fp) >> 16;
+    int32_t sa = (fp_sin(angle) * zoom_fp) >> 16;
+
+    for (int y = 0; y < RADIUS; y++) {
+        int32_t row_u = u_center - y * sa;
+        int32_t row_v = v_center + y * ca;
+
+        uint8_t *row_py_pos = &fb_buf[(CENTER_Y + y) * SCR_W];
+        uint8_t *row_py_neg = &fb_buf[(CENTER_Y - y) * SCR_W];
+
+        for (int x = y; x < RADIUS; x++) {
+            int r2 = x * x + y * y;
+            uint8_t col;
+
+            if (r2 > RADIUS_SQ) {
+                col = 0;
+            } else if (r2 > (RADIUS - 2) * (RADIUS - 2)) {
+                col = 255;
+            } else {
+                int32_t u = (row_u + x * ca) >> 16;
+                int32_t v = (row_v + x * sa) >> 16;
+
+                int tu = u % (SCR_W * 2);
+                if (tu < 0) tu += SCR_W * 2;
+                if (tu >= SCR_W) tu = (SCR_W * 2 - 1) - tu;
+
+                int tv = v % (SCR_H * 2);
+                if (tv < 0) tv += SCR_H * 2;
+                if (tv >= SCR_H) tv = (SCR_H * 2 - 1) - tv;
+
+                col = tex_buf[tv * SCR_W + tu];
+            }
+
+            row_py_pos[CENTER_X + x] = col;
+            row_py_pos[CENTER_X - x] = col;
+            row_py_neg[CENTER_X + x] = col;
+            row_py_neg[CENTER_X - x] = col;
+
+            fb_buf[(CENTER_Y + x) * SCR_W + (CENTER_X + y)] = col;
+            fb_buf[(CENTER_Y + x) * SCR_W + (CENTER_X - y)] = col;
+            fb_buf[(CENTER_Y - x) * SCR_W + (CENTER_X + y)] = col;
+            fb_buf[(CENTER_Y - x) * SCR_W + (CENTER_X - y)] = col;
+        }
+    }
+}
+
+static void present_scope(void) {
+    xv_prep();
+    xwait_not_vblank();
+    xwait_vblank();
+
+    const uint16_t words_per_row = SCOPE_W / 2;
+    xm_setw(WR_INCR, 0x0001);
+    for (int py = SCOPE_Y0; py < SCOPE_Y0 + SCOPE_H; py++) {
+        uint16_t vram_addr = (uint16_t)(py * (SCR_W / 2) + (SCOPE_X0 / 2));
+        xm_setw(WR_ADDR, vram_addr);
+        const uint16_t *wptr = (const uint16_t *)(const void *)&fb_buf[py * SCR_W + SCOPE_X0];
+        for (uint16_t i = 0; i < words_per_row; i++) {
+            xm_setw(DATA, *wptr++);
+        }
+    }
+}
+
+int kmain(void) {
+    mcPrintln("K1: lut");
+    build_sin_lut();
+    mcPrintln("K2: fallback");
+    generate_fallback_stained_glass();
+    mcPrintln("K3: sd scan");
+    scan_sd_xra_files();
+    mcPrintln("K4: xra load");
+    if (num_xra_files > 0) {
+        (void)load_xra_texture(xra_files[0]);
+    }
+    mcPrintln("K5: mouse & gfx");
+
+    mouse_t mouse;
+    bool has_mouse = mouse_init(&mouse, SCR_W, SCR_H);
+
+    uint16_t orig_width = 0, orig_tile_ctrl = 0;
+    init_xosera_320x240_8bpp(&orig_width, &orig_tile_ctrl);
+
+    uint16_t angle_fp  = 0;
+    int32_t  u_center  = 160L << 16;
+    int32_t  v_center  = 110L << 16;
+    int32_t  zoom_fp   = 0x00010000L;
+    bool     auto_spin = true;
+
+    int prev_mx = mouse.x;
+    int prev_my = mouse.y;
+
+    while (true) {
+        if (has_mouse) {
+            mouse_update(&mouse);
+            int dx = mouse.x - prev_mx;
+            int dy = mouse.y - prev_my;
+            prev_mx = mouse.x;
+            prev_my = mouse.y;
+
+            if (dx != 0 || dy != 0) {
+                angle_fp = (uint16_t)(angle_fp + dx * 48);
+                u_center += (int32_t)dx << 16;
+                v_center += (int32_t)dy << 16;
+            }
+
+            if (mouse_pressed(&mouse, MOUSE_BTN_LEFT)) {
+                if (num_xra_files > 1) {
+                    cur_xra_idx = (cur_xra_idx + 1) % num_xra_files;
+                    if (load_xra_texture(xra_files[cur_xra_idx])) {
+                        upload_palette();
+                    }
+                } else {
+                    auto_spin = !auto_spin;
+                }
+            }
+
+            if (mouse_pressed(&mouse, MOUSE_BTN_RIGHT)) {
+                auto_spin = !auto_spin;
+            }
+        }
+
+        if (auto_spin) {
+            angle_fp = (uint16_t)(angle_fp + 42);
+            u_center += 0x00005000L;
+            v_center += 0x00003800L;
+        }
+
+        if (mcCheckchar()) {
+            char c = (char)mcReadchar();
+            if (c == 'q' || c == 'Q') break;
+            if (c == ' ') auto_spin = !auto_spin;
+            if (c == '+' || c == '=') {
+                if (zoom_fp > 0x00006000L) zoom_fp -= 0x00001000L;
+            }
+            if (c == '-' || c == '_') {
+                if (zoom_fp < 0x00020000L) zoom_fp += 0x00001000L;
+            }
+            if ((c == 'n' || c == 'N') && num_xra_files > 0) {
+                cur_xra_idx = (cur_xra_idx + 1) % num_xra_files;
+                if (load_xra_texture(xra_files[cur_xra_idx])) {
+                    upload_palette();
+                }
+            }
+        }
+
+        render_kaleidoscope(u_center, v_center, (uint8_t)(angle_fp >> 8), zoom_fp);
+        present_scope();
+    }
+
+    restore_text_console(orig_width, orig_tile_ctrl);
+    return 0;
+}
+#endif

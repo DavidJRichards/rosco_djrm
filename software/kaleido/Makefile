@@ -1,5 +1,5 @@
 PROGRAM=kaleido
-SOURCES=main.c
+SOURCES=main.c kaleido_beads.c
 CPU=68030
 MOUSE_LIB=../libikbd_mouse
 EXTRA_LIBS=$(MOUSE_LIB)/libikbd_mouse.a -lsdfat

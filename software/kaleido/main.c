@@ -7,6 +7,7 @@
 #include <machine.h>
 #include "xosera_m68k_api.h"
 #include "ikbd_mouse.h"
+#include "kaleido_beads.h"
 
 #define SCR_W        320
 #define SCR_H        240
@@ -527,11 +528,13 @@ int kmain(void) {
     build_tables();
     build_polar_lut();
     generate_fallback_stained_glass();
+    beads_init();
     scan_sd_xra_files();
     if (num_xra_files > 0) {
         (void)load_xra_texture(xra_files[0]);
     }
-
+    
+    bool bead_mode = false;
     mouse_t mouse;
     bool has_mouse = mouse_init(&mouse, SCR_W, SCR_H);
 
@@ -549,12 +552,18 @@ int kmain(void) {
     int prev_my = mouse.y;
 
     while (true) {
+        int last_dx = 0;
+        int last_dy = 0;
+
         if (has_mouse) {
             mouse_update(&mouse);
             int dx = mouse.x - prev_mx;
             int dy = mouse.y - prev_my;
             prev_mx = mouse.x;
             prev_my = mouse.y;
+
+            last_dx = dx;
+            last_dy = dy;
 
             if (dx != 0 || dy != 0) {
                 angle_fp += dx * 64;
@@ -608,9 +617,28 @@ int kmain(void) {
                     upload_palette();
                 }
             }
+	    if (c == 'b' || c == 'B') {
+	        bead_mode = !bead_mode;
+	        if (bead_mode) {
+	            beads_upload_palette();
+	        } else if (num_xra_files > 0 && load_xra_texture(xra_files[cur_xra_idx])) {
+	            upload_palette();
+	        } else {
+	            generate_fallback_stained_glass();
+	            upload_palette();
+	        }
+	    }
         }
 
-        render_kaleidoscope(u_fp >> 8, v_fp >> 8, angle_fp >> 8, zoom_fp, sym_mode);
+        if (bead_mode) {
+            if (auto_spin || last_dx != 0 || last_dy != 0) {
+                beads_step((angle_fp >> 8) % CIRCLE_STEPS, last_dx, last_dy);
+                beads_render_to_tex(tex_buf, SCR_W, SCR_H);
+            }
+            render_kaleidoscope(160, 120, angle_fp >> 8, zoom_fp, sym_mode);
+        } else {
+            render_kaleidoscope(u_fp >> 8, v_fp >> 8, angle_fp >> 8, zoom_fp, sym_mode);
+        }
         present_scope();
     }
 
