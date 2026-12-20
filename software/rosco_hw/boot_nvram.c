@@ -75,7 +75,7 @@ bool boot_nvram_load(boot_nvram_cfg_t *cfg) {
     char vm = (char)raw[2];
     char bs = (char)raw[3];
     if (vm >= '0' && vm <= '4') cfg->vid_mode = vm;
-    if (bs == 'S' || bs == 'M' || bs == 'C') cfg->boot_sel = bs;
+    if (bs == 'S' || bs == 'M' || bs == 'R' || bs == 'E' || bs == 'C') cfg->boot_sel = bs;
     cfg->auto_save = raw[4] ? 1U : 0U;
 
     char cm = (char)raw[5];
