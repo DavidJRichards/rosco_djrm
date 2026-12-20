@@ -23,15 +23,15 @@
 #define MAX_XRA_FILES 32
 #define CIRCLE_STEPS  384
 
-/* 1-quadrant LUT (96 x 96 = 9,216 entries = 36 KB in cached lower 1 MB) */
+/* Full 192 x 192 circular aperture LUT (147,456 B in cached lower 1 MB) */
 typedef struct {
     uint8_t r;            /* 0..RADIUS, or 255 if outside circle */
     uint8_t hex_theta;    /* 0..63 (True 3-mirror 60-deg hexagonal) */
     uint8_t oct_theta;    /* 0..47 (8-point 45-deg octagonal) */
     uint8_t dodec_theta;  /* 0..31 (12-point 30-deg snowflake) */
-} quad_px_t;
+} full_px_t;
 
-static quad_px_t * const quad_lut = (quad_px_t *)0x000A0000UL;
+static full_px_t * const full_lut = (full_px_t *)0x000A0000UL;
 
 static uint8_t   * const tex_buf   = (uint8_t   *)0x00080000UL; /* 76,800 B (320x240) */
 static uint8_t   * const scope_fb  = (uint8_t   *)0x00094000UL; /* 36,864 B (192x192) */
@@ -154,34 +154,36 @@ static uint8_t int_sqrt(int n) {
 }
 
 __attribute__((noinline)) static void build_polar_lut(void) {
-    for (int dy = 0; dy < RADIUS; dy++) {
-        for (int dx = 0; dx < RADIUS; dx++) {
+    for (int py = 0; py < SCOPE_H; py++) {
+        int dy = py - RADIUS;
+        for (int px = 0; px < SCOPE_W; px++) {
+            int dx = px - RADIUS;
             int r2 = dx * dx + dy * dy;
-            quad_px_t *q = &quad_lut[dy * RADIUS + dx];
+            full_px_t *p = &full_lut[py * SCOPE_W + px];
 
             if (r2 > RADIUS_SQ) {
-                q->r = 255;
-                q->hex_theta = 0;
-                q->oct_theta = 0;
-                q->dodec_theta = 0;
+                p->r = 255;
+                p->hex_theta = 0;
+                p->oct_theta = 0;
+                p->dodec_theta = 0;
             } else {
-                q->r = int_sqrt(r2);
-                int theta = int_atan2_384(dy, dx); /* 0..96 in first quadrant */
+                p->r = int_sqrt(r2);
+                int theta = int_atan2_384(dy, dx); /* 0..383 around full 360 deg */
 
-                /* True 3-mirror (60-deg = 64 steps) */
+                /* True 3-mirror (60-deg = 64 steps, 6 alternating wedges = 384) */
                 int hex_sec = theta >> 6;
                 int hex_loc = theta & 63;
-                q->hex_theta = (uint8_t)((hex_sec & 1) ? (63 - hex_loc) : hex_loc);
+                p->hex_theta = (uint8_t)((hex_sec & 1) ? (63 - hex_loc) : hex_loc);
 
-                /* 8-point octagonal (45-deg = 48 steps) */
+                /* 8-point octagonal (45-deg = 48 steps, 8 alternating wedges = 384) */
                 int oct_sec = theta / 48;
                 int oct_loc = theta % 48;
-                q->oct_theta = (uint8_t)((oct_sec & 1) ? (47 - oct_loc) : oct_loc);
+                p->oct_theta = (uint8_t)((oct_sec & 1) ? (47 - oct_loc) : oct_loc);
 
-                /* 12-point snowflake (30-deg = 32 steps) */
+                /* 12-point snowflake (30-deg = 32 steps, 12 alternating wedges = 384) */
                 int dod_sec = theta >> 5;
                 int dod_loc = theta & 31;
-                q->dodec_theta = (uint8_t)((dod_sec & 1) ? (31 - dod_loc) : dod_loc);
+                p->dodec_theta = (uint8_t)((dod_sec & 1) ? (31 - dod_loc) : dod_loc);
             }
         }
     }
@@ -438,31 +440,23 @@ static void render_kaleidoscope(int u_center, int v_center, int angle, int32_t z
 
     uint8_t rim_col = (sym_mode == 0) ? 255 : (sym_mode == 1) ? 180 : 100;
 
-    const quad_px_t *q = quad_lut;
-    for (int dy = 0; dy < RADIUS; dy++) {
-        uint8_t *row_pos = &scope_fb[(RADIUS + dy) * SCOPE_W];
-        uint8_t *row_neg = &scope_fb[(RADIUS - dy) * SCOPE_W];
+    const full_px_t *p = full_lut;
+    uint8_t *dst = scope_fb;
+    uint32_t total = SCOPE_W * SCOPE_H;
 
-        for (int dx = 0; dx < RADIUS; dx++, q++) {
-            uint8_t r = q->r;
-            if (r == 255) continue;
-
-            uint8_t col;
-            if (r >= RADIUS - 2) {
-                col = rim_col;
-            } else {
-                uint8_t t = (sym_mode == 0) ? q->hex_theta :
-                            (sym_mode == 1) ? q->oct_theta : q->dodec_theta;
-                uint16_t tu = wrap_u[u0 + rad_u[t][r]];
-                uint32_t tv_off = wrap_v_row[v0 + rad_v[t][r]];
-                col = tex_buf[tv_off + tu];
-            }
-
-            row_pos[RADIUS + dx] = col;
-            row_pos[RADIUS - dx] = col;
-            row_neg[RADIUS + dx] = col;
-            row_neg[RADIUS - dx] = col;
+    for (uint32_t i = 0; i < total; i++, p++, dst++) {
+        uint8_t r = p->r;
+        if (r == 255) continue;
+        if (r >= RADIUS - 2) {
+            *dst = rim_col;
+            continue;
         }
+
+        uint8_t t = (sym_mode == 0) ? p->hex_theta :
+                    (sym_mode == 1) ? p->oct_theta : p->dodec_theta;
+        uint16_t tu = wrap_u[u0 + rad_u[t][r]];
+        uint32_t tv_off = wrap_v_row[v0 + rad_v[t][r]];
+        *dst = tex_buf[tv_off + tu];
     }
 }
 
