@@ -37,7 +37,30 @@ EXTRA_CFLAGS += -I$(XOSERA_DIR)
 # Keep memmon at -O1 for .rodata/ekermit stability, while compiling 1-Wire bit-banging at -O2
 rosco_ds18b20.o: EXTRA_CFLAGS += -O2
 
-
 EXTRA_LIBS=-leasy68k -lsdfat
+
+ROM_LIB_DIR := $(ROSCO_M68K_DIR)/code/software/libs/build/lib
+ROM_LIBS    := $(filter-out -lstart_serial,$(LIBS))
+ALL_ROM_OBJS := $(sort rom_start.o $(OBJECTS))
+
+rom_start.o: rom_start.S
+	$(AS) $(ASFLAGS) -o $@ $<
+
+memmon_rom.elf: $(ALL_ROM_OBJS) memmon_rom.ld
+	$(CC) $(CFLAGS) -nostdlib -L$(ROM_LIB_DIR) -Wl,-T,memmon_rom.ld,-Map=memmon_rom.map,--gc-sections $(ALL_ROM_OBJS) $(ROM_LIBS) -o $@
+
+memmon_rom.bin: memmon_rom.elf
+	$(OBJCOPY) -O binary $< $@
+	@ls -l $@
+
+.PHONY: rom
+rom: memmon_rom.bin
+
+MEMMON_R.BIN: memmon_rom.bin
+	cp -f $< $@
+
+.PHONY: romsd
+romsd: MEMMON_R.BIN
+	$(MAKE) sd DEPLOY_BIN=MEMMON_R.BIN
 
 include ../common_serial.mk

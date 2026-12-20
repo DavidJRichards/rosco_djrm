@@ -24,12 +24,28 @@ extern uint8_t tsr_trap15_hook[];
 #define VDB_XOSERA_BASE_ADDR 0x0000117CUL
 #define VEC_TRAP15_ADDR      0x000000BCUL
 
+#define TSR_RESERVE_SZ       0x1000
+#define STAGING_ADDR         0x00080000UL
 
-#define TSR_RESERVE_SZ  0x1000  /* 4 KB TSR block */
-//#define STACK_GUARD_SZ  0x8000  /* Leave 32 KB at top of RAM for firmware & stack */
-#define STAGING_ADDR    0x00080000UL
+#define ROM_EMUTOS_ADDR      0x00E10000UL
+#define ROM_MEMMON_ADDR      0x00E50000UL
+#define ROM_MEMMON_MAGIC     0x4D454D30UL  /* "MEM0" at 0x00E50004 */
 
 typedef void (*tsr_entry_fn)(void);
+
+/* Forward declarations */
+static void print_hex32(uint32_t v);
+static uint32_t detect_ram_top(void);
+static uint32_t get_vbr_safe(void);
+static void flush_icache_safe(void);
+static void init_duart_channel_a_115200(void);
+static bool jump_to_rom_if_valid(char sel);
+static void chain_load_binary(uint32_t tsr_base, const char *path);
+static void apply_xosera_text_mode(char mode);
+static void select_xosera_mode_at_boot(boot_nvram_cfg_t *cfg);
+static char select_boot_program(boot_nvram_cfg_t *cfg);
+static void apply_console_mode(uint32_t tsr_base, char con_mode);
+static void select_console_at_boot(uint32_t tsr_base, boot_nvram_cfg_t *cfg);
 
 static void print_hex32(uint32_t v) {
     const char hex[] = "0123456789ABCDEF";
@@ -76,6 +92,46 @@ static void flush_icache_safe(void) {
         "move.l  %%a0, 0x00000010\n\t"      /* Restore original vector #4 */
         : : : "d0", "a0", "a1", "cc", "memory"
     );
+}
+
+static void init_duart_channel_a_115200(void) {
+    volatile uint8_t * const duart = (volatile uint8_t *)0x00F00000UL;
+    duart[0x05] = 0x20; /* CRA: Reset receiver */
+    duart[0x05] = 0x30; /* CRA: Reset transmitter */
+    duart[0x05] = 0x10; /* CRA: Reset MR pointer to MR1A */
+    duart[0x09] = 0x80; /* ACR: Baud rate set 2 (ACR[7]=1) */
+    duart[0x01] = 0x13; /* MR1A: No parity, 8 bits/char */
+    duart[0x01] = 0x07; /* MR2A: Normal mode, 1 stop bit */
+    duart[0x03] = 0x88; /* CSRA: 115200 baud Tx/Rx */
+    duart[0x05] = 0x05; /* CRA: Enable Tx and Rx */
+}
+
+static bool jump_to_rom_if_valid(char sel) {
+    if (sel == 'R') {
+        uint32_t magic = *(volatile uint32_t *)(ROM_MEMMON_ADDR + 4UL);
+        if (magic != ROM_MEMMON_MAGIC) {
+            mcPrintln("ERROR: Memmon not found at 0x00E50000 (missing MEM0 magic)!");
+            return false;
+        }
+        mcPrintln("Jumping to ROM Memmon at 0x00E50000...\r\n");
+        flush_icache_safe();
+        ((void (*)(void))ROM_MEMMON_ADDR)();
+        return true;
+    }
+
+    if (sel == 'E') {
+        uint32_t first_long = *(volatile uint32_t *)ROM_EMUTOS_ADDR;
+        if (first_long == 0xFFFFFFFFUL || first_long == 0x00000000UL) {
+            mcPrintln("ERROR: No EmuTOS image found at 0x00E10000!");
+            return false;
+        }
+        mcPrintln("Jumping to EmuTOS at 0x00E10000...\r\n");
+        flush_icache_safe();
+        ((void (*)(void))ROM_EMUTOS_ADDR)();
+        return true;
+    }
+
+    return false;
 }
 
 /* Chain-load a binary (/SHELL.BIN or /MEMMON.BIN) from SD card into _LOAD_ADDRESS */
@@ -229,7 +285,7 @@ static void select_xosera_mode_at_boot(boot_nvram_cfg_t *cfg) {
     apply_xosera_text_mode(choice);
 }
 
-static const char *select_boot_program(boot_nvram_cfg_t *cfg) {
+static char select_boot_program(boot_nvram_cfg_t *cfg) {
     char def_sel = cfg->boot_sel;
     char def_str[2] = { def_sel, '\0' };
 
@@ -237,12 +293,14 @@ static const char *select_boot_program(boot_nvram_cfg_t *cfg) {
     mcPrint("Select Boot Program (auto-booting [");
     mcPrint(def_str);
     mcPrintln("] in 2s):");
-    mcPrintln("  [S] Shell  (/SHELL.BIN)");
-    mcPrintln("  [M] Memmon (/MEMMON.BIN)");
-    mcPrint("  [C] Custom (");
+    mcPrintln("  [S] Shell      (/SHELL.BIN)");
+    mcPrintln("  [M] Memmon SD  (/MEMMON.BIN)");
+    mcPrintln("  [R] Memmon ROM (0x00E50000)");
+    mcPrintln("  [E] EmuTOS ROM (0x00E10000)");
+    mcPrint("  [C] Custom     (");
     mcPrint(cfg->custom_bin);
     mcPrintln(")");
-    mcPrint("Choice [S/M/C]: ");
+    mcPrint("Choice [S/M/R/E/C]: ");
 
     char sel = def_sel;
     bool changed = false;
@@ -250,25 +308,12 @@ static const char *select_boot_program(boot_nvram_cfg_t *cfg) {
     for (int i = 0; i < 200; i++) {
         if (mcCheckchar()) {
             char c = mcReadchar();
-            if (c == 'm' || c == 'M') {
-                sel = 'M';
-                changed = (sel != def_sel);
-                mcPrintln("M");
-                break;
-            } else if (c == 'c' || c == 'C') {
-                sel = 'C';
-                changed = (sel != def_sel);
-                mcPrintln("C");
-                break;
-            } else if (c == 's' || c == 'S') {
-                sel = 'S';
-                changed = (sel != def_sel);
-                mcPrintln("S");
-                break;
-            } else if (c == '\r' || c == '\n') {
-                mcPrintln(def_str);
-                break;
-            }
+            if (c == 'm' || c == 'M')      { sel = 'M'; changed = (sel != def_sel); mcPrintln("M"); break; }
+            else if (c == 'r' || c == 'R') { sel = 'R'; changed = (sel != def_sel); mcPrintln("R"); break; }
+            else if (c == 'e' || c == 'E') { sel = 'E'; changed = (sel != def_sel); mcPrintln("E"); break; }
+            else if (c == 'c' || c == 'C') { sel = 'C'; changed = (sel != def_sel); mcPrintln("C"); break; }
+            else if (c == 's' || c == 'S') { sel = 'S'; changed = (sel != def_sel); mcPrintln("S"); break; }
+            else if (c == '\r' || c == '\n') { mcPrintln(def_str); break; }
         }
         mcBusywait(10000);
     }
@@ -278,11 +323,8 @@ static const char *select_boot_program(boot_nvram_cfg_t *cfg) {
         (void)boot_nvram_save(cfg);
     }
 
-    if (sel == 'M') return "/MEMMON.BIN";
-    if (sel == 'C' && cfg->custom_bin[0] != '\0') return cfg->custom_bin;
-    return "/SHELL.BIN";
+    return sel;
 }
-
 
 static void apply_console_mode(uint32_t tsr_base, char con_mode) {
     bool has_xosera = (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR != 0);
@@ -293,6 +335,8 @@ static void apply_console_mode(uint32_t tsr_base, char con_mode) {
     }
 
     if (con_mode == 'S' || !has_xosera) {
+        init_duart_channel_a_115200();
+
         uint32_t state_off = (uint32_t)(tsr_state_area - tsr_blob_start);
         uint8_t *st = (uint8_t *)(uintptr_t)(tsr_base + state_off);
         uint32_t vbr = get_vbr_safe();
@@ -310,8 +354,7 @@ static void apply_console_mode(uint32_t tsr_base, char con_mode) {
         flush_icache_safe();
 
         mcPrintln("Console routed to DUART Channel A (Serial).");
-    }
-    else {
+    } else {
         mcPrintln("Console routed to Xosera VGA.");
     }
 }
@@ -370,7 +413,7 @@ void kmain(void) {
     uint32_t tsr_base  = ram_top - guard_sz - TSR_RESERVE_SZ;
 
     rdelay_calibrate();
-    /* Check if already installed */
+
     uint32_t check_base = cur_recv - (uint32_t)(tsr_efp_recvchar - tsr_blob_start);
     bool already_installed = false;
 
@@ -441,6 +484,17 @@ void kmain(void) {
     select_xosera_mode_at_boot(&boot_cfg);
     select_console_at_boot(tsr_base, &boot_cfg);
 
-    const char *boot_path = select_boot_program(&boot_cfg);
+    char boot_sel = select_boot_program(&boot_cfg);
+    if (boot_sel == 'R' || boot_sel == 'E') {
+        if (!jump_to_rom_if_valid(boot_sel)) {
+            chain_load_binary(tsr_base, "/SHELL.BIN");
+        }
+        return;
+    }
+
+    const char *boot_path = "/SHELL.BIN";
+    if (boot_sel == 'M') boot_path = "/MEMMON.BIN";
+    else if (boot_sel == 'C' && boot_cfg.custom_bin[0] != '\0') boot_path = boot_cfg.custom_bin;
+
     chain_load_binary(tsr_base, boot_path);
 }

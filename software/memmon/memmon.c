@@ -377,12 +377,12 @@ static void cmd_bootcfg(char *args) {
         e68Println("]  (A=Auto, V=VGA, S=Serial)");
         e68Print("  Boot Target     : [");
         print_char(cfg.boot_sel);
-        e68Println("]  (S=/SHELL.BIN, M=/MEMMON.BIN, C=Custom)");
+        e68Println("]  (S=Shell, M=Memmon SD, R=Memmon ROM, E=EmuTOS, C=Custom)");
         e68Print("  Custom Binary   : ");
         e68Println(cfg.custom_bin);
         e68Print("  Remember Choice : ");
         e68Println(cfg.auto_save ? "ON (auto-saves last pick)" : "OFF (locked default)");
-        e68Println("Usage: bootcfg mode <0-4> | con <A|V|S> | boot <S|M|C> | file </NAME.BIN> | auto <0|1> | reset");
+        e68Println("Usage: bootcfg mode <0-4> | con <A|V|S> | boot <S|M|R|E|C> | file </NAME.BIN> | auto <0|1> | reset");
         return;
     }
 
@@ -406,10 +406,10 @@ static void cmd_bootcfg(char *args) {
     } else if (strncmp(p, "boot", 4) == 0 && (p[4] == ' ' || p[4] == '\t')) {
         char *v = skip_spaces(p + 4);
         char c = (char)((*v >= 'a' && *v <= 'z') ? (*v - 32) : *v);
-        if (c == 'S' || c == 'M' || c == 'C') {
+        if (c == 'S' || c == 'M' || c == 'R' || c == 'E' || c == 'C') {
             cfg.boot_sel = c;
         } else {
-            e68Println("Error: boot target must be S, M, or C");
+            e68Println("Error: boot target must be S, M, R, E, or C");
             return;
         }
     } else if (strncmp(p, "file", 4) == 0 && (p[4] == ' ' || p[4] == '\t')) {
@@ -438,7 +438,7 @@ static void cmd_bootcfg(char *args) {
     } else if (strncmp(p, "reset", 5) == 0) {
         boot_nvram_defaults(&cfg);
     } else {
-        e68Println("Usage: bootcfg mode <0-4> | con <A|V|S> | boot <S|M|C> | file </NAME.BIN> | auto <0|1> | reset");
+        e68Println("Usage: bootcfg mode <0-4> | con <A|V|S> | boot <S|M|R|E|C> | file </NAME.BIN> | auto <0|1> | reset");
         return;
     }
 

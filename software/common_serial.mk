@@ -1,10 +1,11 @@
 # Machine-specific serial port settings (override in local_serial.mk or via environment)
--include $(dir $(lastword $(MAKEFILE_LIST)))local_serial.mk
-
 PORT       ?= /dev/cu.usbserial-2130
-BAUD       ?= 115200
+BAUD       := 115200
 SEND_CMD   ?= ../tools/send_serial_cmd.py
 DEPLOY_BIN ?= $(PROGRAM).bin
+
+# Allow machine-specific overrides in local_serial.mk
+-include $(dir $(lastword $(MAKEFILE_LIST)))local_serial.mk
 
 .PHONY: sd rxg go upload term
 
