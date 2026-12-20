@@ -37,31 +37,17 @@ static bool ensure_sd_mounted(void) {
     return true;
 }
 
-void cmd_load(char *args) {
-    char *p = skip_spaces(args);
-    if (*p == '\0') {
-        e68Println("Usage: load <filename> [hex_addr]  (default 0x00028000)");
-        return;
-    }
-
+bool load_sd_binary(const char *raw_name, uint32_t load_addr) {
     char path[MAX_PATH_LEN];
     size_t i = 0;
-    if (*p != '/') {
+    if (*raw_name != '/') {
         path[i++] = '/';
     }
-    while (*p != '\0' && *p != ' ' && *p != '\t' && i < (MAX_PATH_LEN - 1)) {
-        path[i++] = *p++;
+    while (*raw_name != '\0' && *raw_name != ' ' && *raw_name != '\t' && i < (MAX_PATH_LEN - 1)) {
+        path[i++] = *raw_name++;
     }
     path[i] = '\0';
 
-    uint32_t load_addr = DEFAULT_LOAD_ADDR;
-    p = skip_spaces(p);
-    if (*p != '\0' && !parse_hex(&p, &load_addr)) {
-        e68Println("Invalid hex load address.");
-        return;
-    }
-
-//    uint32_t safe_ceiling = (uint32_t)(uintptr_t)_start - 0x2000UL;
     uint32_t current_sp = 0;
     __asm__ volatile ("move.l %%sp, %0" : "=d"(current_sp));
     uint32_t ram_top = detect_ram_top();
@@ -72,16 +58,16 @@ void cmd_load(char *args) {
         e68Print(", ram top = 0x");
         print_hex32(ram_top);
         e68Println("");
-        return;
+        return false;
     }
 
-    if (!ensure_sd_mounted()) return;
+    if (!ensure_sd_mounted()) return false;
 
     void *file = fl_fopen(path, "r");
     if (!file) {
         e68Print("Open failed: ");
         e68Println(path);
-        return;
+        return false;
     }
 
     e68Print("Loading ");
@@ -100,6 +86,10 @@ void cmd_load(char *args) {
     fl_fclose(file);
 
     uint32_t total = (uint32_t)(uintptr_t)loadptr - load_addr;
+    if (total == 0) {
+        e68Println("Error: File is empty.");
+        return false;
+    }
     if (loadptr >= endptr && bytes_read > 0) {
         e68Println("Warning: Truncated at memmon RAM ceiling!");
     }
@@ -111,8 +101,31 @@ void cmd_load(char *args) {
     e68Print(" bytes (0x");
     print_hex32(load_addr);
     e68Print(" .. 0x");
-    print_hex32(load_addr + (total > 0 ? total - 1 : 0));
+    print_hex32(load_addr + total - 1);
     e68Println(")");
+    return true;
+}
+
+void cmd_load(char *args) {
+    char *p = skip_spaces(args);
+    if (*p == '\0') {
+        e68Println("Usage: load <filename> [hex_addr]  (default 0x00028000)");
+        return;
+    }
+
+    const char *name_start = p;
+    while (*p != '\0' && *p != ' ' && *p != '\t') {
+        p++;
+    }
+
+    uint32_t load_addr = DEFAULT_LOAD_ADDR;
+    p = skip_spaces(p);
+    if (*p != '\0' && !parse_hex(&p, &load_addr)) {
+        e68Println("Invalid hex load address.");
+        return;
+    }
+
+    (void)load_sd_binary(name_start, load_addr);
 }
 
 void cmd_save(char *args) {

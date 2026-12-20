@@ -1,0 +1,31 @@
+# Machine-specific serial port settings (override in local_serial.mk or via environment)
+-include $(dir $(lastword $(MAKEFILE_LIST)))local_serial.mk
+
+PORT       ?= /dev/cu.usbserial-2130
+BAUD       ?= 115200
+SEND_CMD   ?= ../tools/send_serial_cmd.py
+DEPLOY_BIN ?= $(PROGRAM).bin
+
+.PHONY: sd rxg go upload term
+
+sd: $(DEPLOY_BIN)
+	python3 $(SEND_CMD) $(PORT) "rxs" 5
+	@sleep 0.4
+	kermit -i -l $(PORT) -b $(BAUD) -s $(DEPLOY_BIN)
+
+rxg: $(DEPLOY_BIN)
+	python3 $(SEND_CMD) $(PORT) "rxg" 5
+	@sleep 0.4
+	kermit -i -l $(PORT) -b $(BAUD) -s $(DEPLOY_BIN)
+
+go: $(DEPLOY_BIN)
+	python3 $(SEND_CMD) $(PORT) "rx" 5
+	@sleep 0.4
+	kermit -i -l $(PORT) -b $(BAUD) -s $(DEPLOY_BIN)
+	python3 $(SEND_CMD) $(PORT) "go" 5
+
+upload: $(DEPLOY_BIN)
+	kermit -i -l $(PORT) -b $(BAUD) -s $(DEPLOY_BIN)
+
+term:
+	kermit -i -l $(PORT) -b $(BAUD) -c

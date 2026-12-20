@@ -40,18 +40,4 @@ rosco_ds18b20.o: EXTRA_CFLAGS += -O2
 
 EXTRA_LIBS=-leasy68k -lsdfat
 
-PORT     := /dev/cu.usbserial-2130
-BAUD     := 115200
-SEND_CMD := ../tools/send_serial_cmd.py
-.PHONY: sd upload term
-
-sd: $(PROGRAM).bin
-	python3 $(SEND_CMD) $(PORT) "rxs" 5
-	@sleep 0.4
-	kermit -i -l $(PORT) -b $(BAUD) -s $(PROGRAM).bin
-
-upload: $(PROGRAM).bin
-	kermit -i -l $(PORT) -b $(BAUD) -s $(PROGRAM).bin
-
-term:
-	kermit -i -l $(PORT) -b $(BAUD) -c
+include ../common_serial.mk

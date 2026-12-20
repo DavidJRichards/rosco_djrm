@@ -472,10 +472,12 @@ static void print_help(void) {
     e68Println("  irqtest [2|3|5|6]      - Test JP3 IRQ with DS1307 1Hz SQW");
     e68Println("  btnirq                 - Debounced button interrupt on IRQ3");
     e68Println("  logger                 - Run data logger (RTC/EEPROM/1-Wire/Parallel)");
-    e68Println("  load <file> [addr]     - Load SD file to RAM (default 0x00028000)");
+//    e68Println("  load <file> [addr]     - Load SD file to RAM (default 0x00028000)");
     e68Println("  save <file> <start> <end|+len> - Save memory region to SD card");
-    e68Println("  rx [addr]              - Receive binary via E-Kermit to RAM (def 0x80000)");
-    e68Println("  rxs [addr]             - Receive binary via E-Kermit and auto-save to SD");
+//    e68Println("  rx [addr]              - Receive binary via E-Kermit to RAM (def 0x80000)");
+//    e68Println("  rxs [addr]             - Receive binary via E-Kermit and auto-save to SD");
+    e68Println("  load <file> [addr] | run <file> - Load from SD (or load & run)");
+    e68Println("  rx | rxs | rxg                  - Kermit recv to RAM, SD, or SD & run");
     e68Println("  go [addr]              - Execute code at addr (def last loaded/staged)");
     e68Println("  reg [reg] [val]        - View or set CPU regs (d0-d7, a0-a7, pc, sr, etc.)");
     e68Println("  bp [addr]              - Set or list TRAP #12 software breakpoints");
@@ -631,19 +633,31 @@ void kmain(void) {
 	if (strncmp(p, "load", 4) == 0 && (*(p + 4) == '\0' || *(p + 4) == ' ')) {
 	    cmd_load(p + 4);
 	    continue;
-	}
-	if (strncmp(p, "save", 4) == 0 && (*(p + 4) == '\0' || *(p + 4) == ' ')) {
-	    cmd_save(p + 4);
-	    continue;
-	}
-	if (strncmp(p, "rxs", 3) == 0 && (p[3] == '\0' || p[3] == ' ' || p[3] == '\t')) {
-	    cmd_rx(p + 3, true);
-	    continue;
-	}
-	if (strncmp(p, "rx", 2) == 0 && (p[2] == '\0' || p[2] == ' ' || p[2] == '\t')) {
-	    cmd_rx(p + 2, false);
-	    continue;
-	}
+	} 
+        if (strncmp(p, "save", 4) == 0 && (*(p + 4) == '\0' || *(p + 4) == ' ')) {
+            cmd_save(p + 4);
+            continue;
+        }
+        if (strncmp(p, "run", 3) == 0 && (p[3] == '\0' || p[3] == ' ' || p[3] == '\t')) {
+            char *fname = skip_spaces(p + 3);
+            if (*fname == '\0') {
+                e68Println("Usage: run <filename>");
+            } else if (load_sd_binary(fname, 0x00080000UL)) {
+                char go_arg[12] = "80000";
+                cmd_go(go_arg);
+            }
+            continue;
+        }
+        if (strncmp(p, "rxs", 3) == 0 && (p[3] == '\0' || p[3] == ' ' || p[3] == '\t')) {
+            cmd_rx(p + 3, true);
+            continue;
+        }
+        if (strncmp(p, "rxg", 3) == 0 && (p[3] == '\0' || p[3] == ' ' || p[3] == '\t')) {
+            cmd_rx(p + 3, true);
+            char go_arg[12] = "80000";
+            cmd_go(go_arg);
+            continue;
+        }
 	if (strncmp(p, "dis", 3) == 0 && (*(p + 3) == '\0' || *(p + 3) == ' ')) {
 	    cmd_disasm(p + 3, &current_addr);
 	    continue;
