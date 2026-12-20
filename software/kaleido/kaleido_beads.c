@@ -192,38 +192,36 @@ void beads_step(int angle_384, int shake_dx, int shake_dy) {
     }
 }
 
-/* Stamp a translucent jewel bead / shard into the 192x192 center of tex_buf */
 static void draw_bead(uint8_t *tex_buf, int scr_w, const bead_t *b) {
     int cx = 160 + (int)(b->x >> 16);
     int cy = 120 + (int)(b->y >> 16);
     int r  = b->rad;
     int r2 = r * r;
     int inner_r2 = (r - 1) * (r - 1);
-    uint8_t base_col = (uint8_t)(1 + b->hue * 32);
+    int inv_r2 = (r2 > 0) ? ((16 * 256) / r2) : 0;
+    uint8_t base_col = (uint8_t)(1 + (b->hue << 5));
+    int spec_lim = -(r / 3);
 
     for (int dy = -r; dy <= r; dy++) {
         int py = cy + dy;
-        if (py < 24 || py >= 216) continue;
+        if (py < 50 || py >= 190) continue;
         uint8_t *row = &tex_buf[py * scr_w];
 
         for (int dx = -r; dx <= r; dx++) {
             int px = cx + dx;
-            if (px < 64 || px >= 256) continue;
+            if (px < 90 || px >= 230) continue;
 
             int metric;
             if (b->shape == 0) {
-                /* Round jewel bead */
                 metric = dx * dx + dy * dy;
             } else if (b->shape == 1) {
-                /* Faceted diamond shard */
                 int adx = (dx < 0) ? -dx : dx;
                 int ady = (dy < 0) ? -dy : dy;
                 metric = (adx + ady) * (adx + ady);
             } else {
-                /* Triangular glass shard */
-                if (dy < -r / 2) continue;
+                if (dy < -(r >> 1)) continue;
                 int adx = (dx < 0) ? -dx : dx;
-                int span = (dy + r / 2) + 2;
+                int span = (dy + (r >> 1)) + 2;
                 if (adx > span) continue;
                 metric = adx * adx + dy * dy;
             }
@@ -231,25 +229,21 @@ static void draw_bead(uint8_t *tex_buf, int scr_w, const bead_t *b) {
             if (metric > r2) continue;
 
             if (metric >= inner_r2) {
-                /* Dark lead/shadow rim around glass edge */
                 row[px] = (uint8_t)(base_col + 2);
             } else {
-                /* Faceted shading + specular highlight in upper-left */
-                int shade = 26 - ((metric * 16) / (r2 > 0 ? r2 : 1));
-                if (dx <= -r / 3 && dy <= -r / 3) {
-                    shade = 31; /* Bright specular glint */
-                }
+                int shade = (dx <= spec_lim && dy <= spec_lim)
+                            ? 31
+                            : (26 - ((metric * inv_r2) >> 8));
                 if (shade < 6) shade = 6;
-                if (shade > 31) shade = 31;
+                else if (shade > 31) shade = 31;
 
                 uint8_t existing = row[px];
-                uint8_t new_px   = (uint8_t)(base_col + shade);
                 if (existing == 0 || existing > 192) {
-                    row[px] = new_px;
+                    row[px] = (uint8_t)(base_col + shade);
                 } else {
-                    uint8_t old_hue = (uint8_t)((existing - 1) / 32);
+                    uint8_t old_hue = (uint8_t)((existing - 1) >> 5);
                     uint8_t mix_hue = (uint8_t)((old_hue + b->hue + 1) % 6);
-                    row[px] = (uint8_t)(1 + mix_hue * 32 + 28);
+                    row[px] = (uint8_t)(29 + (mix_hue << 5));
                 }
             }
         }
@@ -258,9 +252,9 @@ static void draw_bead(uint8_t *tex_buf, int scr_w, const bead_t *b) {
 
 void beads_render_to_tex(uint8_t *tex_buf, int scr_w, int scr_h) {
     (void)scr_h;
-    /* Clear only the 192x192 active chamber window in tex_buf */
-    for (int py = 24; py < 216; py++) {
-        memset(&tex_buf[py * scr_w + 64], 0, 192);
+    /* Clear only the active 140x140 bead chamber window (x=90..229, y=50..189) */
+    for (int py = 50; py < 190; py++) {
+        memset(&tex_buf[py * scr_w + 90], 0, 140);
     }
 
     for (int i = 0; i < NUM_BEADS; i++) {

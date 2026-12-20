@@ -79,3 +79,4 @@ software copy/*
 software/docs/
 **/docs/
 local_serial.mk
+dist/
