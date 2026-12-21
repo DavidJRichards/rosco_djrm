@@ -18,8 +18,6 @@
     .global tsr_trap15_hook
 
 .equ DUART_TBA,     0x00F00007  | Channel A Transmit Holding Register
-.equ ST_OLD_TRAP15, 28          | 4 bytes: saved ROM TRAP #15 vector (offsets 28..31)
-
 
 | DUART Hardware Register Addresses (XR68C681 on odd byte boundaries)
 .equ DUART_SRA,     0x00F00003
@@ -35,6 +33,9 @@
 
 | Shared Low-RAM Mirror for memmon / exptest
 .equ RTC_CNT_RAM,   0x000003F4
+.equ MOUSE_X_RAM,   0x000003F8  | 16-bit clamped X (0..639)
+.equ MOUSE_Y_RAM,   0x000003FA  | 16-bit clamped Y (0..479)
+.equ MOUSE_BTN_RAM, 0x000003FC  | 8-bit buttons (bit 1 = Left, bit 0 = Right)
 
 | State Block Offsets (relative to tsr_state_area)
 .equ ST_MAGIC,      0           | 4 bytes: 'IKBD' (0x494B4244)
@@ -56,7 +57,6 @@
 .equ ST_OLD_PRINT,     64       | 4 bytes: saved ROM _EFP_PRINT
 .equ ST_OLD_PRINTLN,   68       | 4 bytes: saved ROM _EFP_PRINTLN
 .equ ST_OLD_PRINTCHAR, 72       | 4 bytes: saved ROM _EFP_PRINTCHAR
-.equ ST_OLD_TRAP15,    76       | 4 bytes: saved ROM TRAP #15
 
 tsr_blob_start:
 | ----------------------------------------------------------------------------
@@ -79,6 +79,9 @@ tsr_blob_start:
     move.w  #240, ST_MOUSE_Y(%a0)       | Center Y (480/2)
     clr.b   ST_MOUSE_BTN(%a0)
     clr.b   ST_MOUSE_PAD(%a0)
+    move.w  #320, MOUSE_X_RAM           | Mirror centered X (0x000003F8)
+    move.w  #240, MOUSE_Y_RAM           | Mirror centered Y (0x000003FA)
+    clr.b   MOUSE_BTN_RAM               | Mirror buttons    (0x000003FC)
 
     move.b  #0x00, DUART_OPCR           | Set OP0..OP7 as general-purpose outputs
     move.b  #0x08, DUART_OPR_CLR        | Ensure Red DUART LED starts OFF
@@ -354,14 +357,34 @@ pump_ikbd:
     bra.w   .pump_loop
 
 .mouse_dx:
-    ext.w   %d0                         | Sign-extend int8_t dx to 16-bit
-    add.w   %d0, ST_MOUSE_X(%a0)
+    ext.w   %d0
+    add.w   ST_MOUSE_X(%a0), %d0
+    bge.s   .mx_hi
+    clr.w   %d0
+.mx_hi:
+    cmp.w   #639, %d0
+    ble.s   .mx_ok
+    move.w  #639, %d0
+.mx_ok:
+    move.w  %d0, ST_MOUSE_X(%a0)
+    move.w  %d0, MOUSE_X_RAM
     move.b  #2, ST_MSTATE(%a0)
     bra.w   .pump_loop
 
 .mouse_dy:
-    ext.w   %d0                         | Sign-extend int8_t dy to 16-bit
-    sub.w   %d0, ST_MOUSE_Y(%a0)        | Subtract because +dy from adapter is upward
+    ext.w   %d0
+    neg.w   %d0                     | Atari ST IKBD +Y is up; invert for screen Y (0=top)
+    add.w   ST_MOUSE_Y(%a0), %d0
+    bge.s   .my_hi
+    clr.w   %d0
+.my_hi:
+    cmp.w   #479, %d0
+    ble.s   .my_ok
+    move.w  #479, %d0
+.my_ok:
+    move.w  %d0, ST_MOUSE_Y(%a0)
+    move.w  %d0, MOUSE_Y_RAM
+    move.b  ST_MOUSE_BTN(%a0), MOUSE_BTN_RAM
     clr.b   ST_MSTATE(%a0)
     bra.w   .pump_loop
 

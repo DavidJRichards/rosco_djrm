@@ -1,0 +1,22 @@
+# Doxyfile for software/xtui (rosco_m68k Text UI Framework & Commander)
+
+@INCLUDE               = ../Doxyfile
+
+PROJECT_NAME           = "xtui — Zero-Allocation Text UI & File Commander"
+PROJECT_BRIEF          = "Bare-metal TUI framework, dual-pane SD file browser, and text/hex viewer for rosco_m68k & Xosera"
+OUTPUT_DIRECTORY       = docs/doxygen
+
+INPUT                  = README.md xtui.h xtui.c main.c
+USE_MDFILE_AS_MAINPAGE = README.md
+FILE_PATTERNS          = *.c *.h *.md
+RECURSIVE              = NO
+
+OPTIMIZE_OUTPUT_FOR_C  = YES
+EXTRACT_ALL            = YES
+EXTRACT_STATIC         = YES
+
+HAVE_DOT               = YES
+CALL_GRAPH             = YES
+CALLER_GRAPH           = YES
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES
