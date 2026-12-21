@@ -583,6 +583,8 @@ int kmain(void) {
     int prev_mx = mouse.x;
     int prev_my = mouse.y;
 
+    mouse_set_pos(&mouse, SCR_W / 2, SCR_H / 2); prev_mx = SCR_W / 2; 
+    prev_my = SCR_H / 2;
     while (true) {
         int last_dx = 0;
         int last_dy = 0;
@@ -591,16 +593,16 @@ int kmain(void) {
             mouse_update(&mouse);
             int dx = mouse.x - prev_mx;
             int dy = mouse.y - prev_my;
-            prev_mx = mouse.x;
-            prev_my = mouse.y;
-
-            last_dx = dx;
-            last_dy = dy;
 
             if (dx != 0 || dy != 0) {
+                last_dx = dx;
+                last_dy = dy;
                 angle_fp += dx * 64;
                 u_fp     += dx << 8;
                 v_fp     += dy << 8;
+                mouse_set_pos(&mouse, SCR_W / 2, SCR_H / 2);
+                prev_mx = SCR_W / 2;
+                prev_my = SCR_H / 2;
             }
 
             if (mouse_pressed(&mouse, MOUSE_BTN_LEFT)) {
@@ -628,7 +630,32 @@ int kmain(void) {
         }
 
         while (mcCheckchar()) {
-            char c = (char)mcReadchar();
+            unsigned char c = (unsigned char)mcReadchar();
+
+            /* Decode ANSI/VT100 arrow escape sequences: ESC [ A/B/C/D or ESC O A/B/C/D */
+            if (c == 0x1B) {
+                if (mcCheckchar()) {
+                    unsigned char c2 = (unsigned char)mcReadchar();
+                    if ((c2 == '[' || c2 == 'O') && mcCheckchar()) {
+                        unsigned char c3 = (unsigned char)mcReadchar();
+                        const int step = 4 << 8; /* 4 pixels per keypress */
+                        if (c3 == 'A') { v_fp -= step; last_dy -= 6; continue; } /* Up */
+                        if (c3 == 'B') { v_fp += step; last_dy += 6; continue; } /* Down */
+                        if (c3 == 'C') { u_fp += step; last_dx += 6; continue; } /* Right */
+                        if (c3 == 'D') { u_fp -= step; last_dx -= 6; continue; } /* Left */
+                    }
+                }
+                continue;
+            }
+
+            /* WASD cursor pan (4 px/step) + [ / ] manual angle rotation */
+            if (c == 'w' || c == 'W') { v_fp -= (4 << 8); last_dy -= 6; continue; }
+            if (c == 's' || c == 'S') { v_fp += (4 << 8); last_dy += 6; continue; }
+            if (c == 'd' || c == 'D') { u_fp += (4 << 8); last_dx += 6; continue; }
+            if (c == 'a' || c == 'A') { u_fp -= (4 << 8); last_dx -= 6; continue; }
+            if (c == '[' || c == ',') { angle_fp -= (4 << 8); continue; }
+            if (c == ']' || c == '.') { angle_fp += (4 << 8); continue; }
+
             if (c == 'q' || c == 'Q') {
                 restore_text_console(orig_width, orig_tile_ctrl);
                 return 0;

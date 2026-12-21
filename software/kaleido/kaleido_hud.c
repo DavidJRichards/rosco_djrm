@@ -183,21 +183,26 @@ void hud_render(uint8_t *full_fb, const uint8_t *tex_buf, int scr_w, int scr_h,
         }
     }
 
-    /* 2. Overlay live active mirror wedge triangle on top of source thumbnail */
-    int u0 = st->u_center % 320;
-    if (u0 < 0) u0 += 320;
-    int v0 = st->v_center % 240;
-    if (v0 < 0) v0 += 240;
+    /* Match render_kaleidoscope()'s exact 2x mirror-wrap coordinate mapping */
+    int u_mod = st->u_center % 640;
+    if (u_mod < 0) u_mod += 640;
+    int dir_u = (u_mod >= 320) ? -1 : 1;
+    int u0    = (u_mod >= 320) ? (639 - u_mod) : u_mod;
+
+    int v_mod = st->v_center % 480;
+    if (v_mod < 0) v_mod += 480;
+    int dir_v = (v_mod >= 240) ? -1 : 1;
+    int v0    = (v_mod >= 240) ? (479 - v_mod) : v_mod;
 
     int wedge_steps = (st->sym_mode == 0) ? 64 : (st->sym_mode == 1) ? 48 : 32;
     int a1 = st->angle_384;
     int a2 = st->angle_384 + wedge_steps;
 
     int r_tex = (int)((94L * st->zoom_fp) >> 16);
-    int u1 = u0 + (int)((r_tex * hud_cos(a1)) >> 16);
-    int v1 = v0 + (int)((r_tex * hud_sin(a1)) >> 16);
-    int u2 = u0 + (int)((r_tex * hud_cos(a2)) >> 16);
-    int v2 = v0 + (int)((r_tex * hud_sin(a2)) >> 16);
+    int u1 = u0 + dir_u * (int)((r_tex * hud_cos(a1)) >> 16);
+    int v1 = v0 + dir_v * (int)((r_tex * hud_sin(a1)) >> 16);
+    int u2 = u0 + dir_u * (int)((r_tex * hud_cos(a2)) >> 16);
+    int v2 = v0 + dir_v * (int)((r_tex * hud_sin(a2)) >> 16);
 
     int px0 = box_x + (u0 * 3) / 10;
     int py0 = box_y + (v0 * 3) / 10;
@@ -206,9 +211,25 @@ void hud_render(uint8_t *full_fb, const uint8_t *tex_buf, int scr_w, int scr_h,
     int px2 = box_x + (u2 * 3) / 10;
     int py2 = box_y + (v2 * 3) / 10;
 
+    /* Dark shadow offset by +1 px so the white wedge stays visible over bright sky/sun */
+    draw_line_clipped(full_fb, scr_w, px0 + 1, py0 + 1, px1 + 1, py1 + 1, box_x, box_y, box_x + box_w - 1, box_y + box_h - 1, 0);
+    draw_line_clipped(full_fb, scr_w, px0 + 1, py0 + 1, px2 + 1, py2 + 1, box_x, box_y, box_x + box_w - 1, box_y + box_h - 1, 0);
+    draw_line_clipped(full_fb, scr_w, px1 + 1, py1 + 1, px2 + 1, py2 + 1, box_x, box_y, box_x + box_w - 1, box_y + box_h - 1, 0);
+
+    /* Bright white active wedge outline */
     draw_line_clipped(full_fb, scr_w, px0, py0, px1, py1, box_x, box_y, box_x + box_w - 1, box_y + box_h - 1, fg_hi);
     draw_line_clipped(full_fb, scr_w, px0, py0, px2, py2, box_x, box_y, box_x + box_w - 1, box_y + box_h - 1, fg_hi);
     draw_line_clipped(full_fb, scr_w, px1, py1, px2, py2, box_x, box_y, box_x + box_w - 1, box_y + box_h - 1, fg_dim);
+
+    /* Highlight the pointy apex (center of the mandala) with a 3x3 marker */
+    for (int oy = -1; oy <= 1; oy++) {
+        for (int ox = -1; ox <= 1; ox++) {
+            int ax = px0 + ox, ay = py0 + oy;
+            if (ax >= box_x && ax < box_x + box_w && ay >= box_y && ay < box_y + box_h) {
+                full_fb[ay * scr_w + ax] = (ox == 0 && oy == 0) ? fg_hi : 0;
+            }
+        }
+    }
 
     /* 3. State Readouts (y = 88 .. 232) */
     char line[20];

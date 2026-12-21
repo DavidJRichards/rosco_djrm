@@ -42,6 +42,8 @@ An interactive, real-time 256-color (`320×240` 8bpp) optical kaleidoscope for t
 | `Space` | Pause / resume automatic rotation and bead motion |
 | `+` / `-` | Zoom in / out of the kaleidoscope pattern |
 | `Q` | Quit cleanly and restore the Xosera text console (including 60-row modes) |
+| `Arrows` / `WASD` | Pan the sampling window across the source image (or stir the beads) |
+| `[` / `]` | Rotate the mirror angle manually |
 
 ---
 
