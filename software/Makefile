@@ -26,7 +26,8 @@ apps: lib
 	$(MAKE) -C sdtest
 
 release: all
-	@if [ -n "$$(git status --porcelain)" ]; then \
+release: all
+	@if [ -n "$$(git status --porcelain --untracked-files=no)" ]; then \
 		echo "ERROR: Uncommitted changes detected. Commit your changes before running 'make release'."; \
 		exit 1; \
 	fi
