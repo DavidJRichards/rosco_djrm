@@ -120,4 +120,7 @@ All expansion utilities link against the shared driver modules in **[software/ro
 | **`disasm`** | Rework of [68kDisassembler](https://github.com) for `rosco_m68k` with symbol & constant tables | [readme.md](software/disasm/readme.md) · [symbols.md](software/disasm/symbols.md) · [constants.md](software/disasm/constants.md) |
 | **`mmu_explore`** | Utility to inspect and experiment with `MC68030` PMMU translation tables | [mmu_readme.md](software/mmu_explore/mmu_readme.md) · [mmu_quickref.md](software/mmu_explore/mmu_quickref.md) |
 | **`xview`** | Xosera raw image viewer with Python image conversion helper ( [woodcut](software/xview/woodcut.png) ) | [readme.md](software/xview/readme.md) |
+| **xtui** | Zero-allocation Text UI framework & dual-pane SD File Commander with 30/60-row custom box glyphs, `[TXT]`/`[HEX]`/`[INF]` viewer, RTC file timestamps, full-screen `.XRA` image viewer, and `.BIN` runner | [README.md](software/xtui/README.md) |
+| **sdtest** | Non-destructive SD card SPI & FAT32 diagnostic utility (`SD_check_support`, `SD_FAT_initialize`, `fl_opendir`, sector dump) | — |
 | **Graphics & API Docs** | `320×240` `4-bpp` graphics library developer guide and Doxygen + Graphviz call-graph configuration | [gfx_guide.md](software/gfx_guide.md ) · [Doxyfile](software/Doxyfile) |
+
