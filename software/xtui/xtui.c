@@ -3,7 +3,6 @@
 #include <string.h>
 #include <machine.h>
 #include "xosera_m68k_api.h"
-#include <easy68k/easy68k.h>
 
 /* Mouse mirror exposed by kemojo_ikbd TSR in low RAM */
 #define MOUSE_X_RAM   (*(volatile int16_t *)0x000003F8UL)
@@ -18,38 +17,146 @@ typedef struct {
 static xtui_cell_t cur_buf[XTUI_MAX_ROWS][XTUI_MAX_COLS];
 static xtui_cell_t prev_buf[XTUI_MAX_ROWS][XTUI_MAX_COLS];
 
-static uint8_t scr_cols = 80;
-static uint8_t scr_rows = 30;
-static uint8_t prev_mx  = 40;
-static uint8_t prev_my  = 15;
-static uint8_t prev_btn = 0;
+static uint8_t scr_cols    = 80;
+static uint8_t scr_rows    = 30;
+static uint8_t prev_mx     = 40;
+static uint8_t prev_my     = 15;
+static uint8_t prev_btn    = 0;
+static bool    init_was_60 = false;
+static bool    glyphs_live = false;
 
 static void out_str(const char *s) {
-//        e68Print((char *)s);
-        mcPrint((char *)s);
+    mcPrint((char *)s);
 }
 
 #define VDB_XOSERA_BASE_ADDR 0x0000117CUL
 
+/* Unified custom box & scrollbar character codes (slots 0xF0..0xFD) */
+enum {
+    GLYPH_TL_S = 0xF0, /* ┌ */
+    GLYPH_TR_S = 0xF1, /* ┐ */
+    GLYPH_BL_S = 0xF2, /* └ */
+    GLYPH_BR_S = 0xF3, /* ┘ */
+    GLYPH_HZ_S = 0xF4, /* ─ */
+    GLYPH_VT_S = 0xF5, /* │ */
+    GLYPH_TL_D = 0xF6, /* ╔ */
+    GLYPH_TR_D = 0xF7, /* ╗ */
+    GLYPH_BL_D = 0xF8, /* ╚ */
+    GLYPH_BR_D = 0xF9, /* ╝ */
+    GLYPH_HZ_D = 0xFA, /* ═ */
+    GLYPH_VT_D = 0xFB, /* ║ */
+    GLYPH_SB_T = 0xFC, /* █ scrollbar thumb */
+    GLYPH_SB_B = 0xFD  /* ░ scrollbar track */
+};
+
+#define NUM_BOX_GLYPHS 14
+
+/* 14 custom 8x16 glyphs for 30-row mode (Font 0 at XR_TILE_ADDR) */
+static const uint8_t glyphs_8x16[NUM_BOX_GLYPHS][16] = {
+    /* 0xF0: ┌ */ { 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x1F, 0x10,0x10,0x10,0x10,0x10,0x10,0x10,0x10 },
+    /* 0xF1: ┐ */ { 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xF8, 0x08,0x08,0x08,0x08,0x08,0x08,0x08,0x08 },
+    /* 0xF2: └ */ { 0x10,0x10,0x10,0x10,0x10,0x10,0x10,0x1F, 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00 },
+    /* 0xF3: ┘ */ { 0x08,0x08,0x08,0x08,0x08,0x08,0x08,0xF8, 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00 },
+    /* 0xF4: ─ */ { 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xFF, 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00 },
+    /* 0xF5: │ */ { 0x10,0x10,0x10,0x10,0x10,0x10,0x10,0x10, 0x10,0x10,0x10,0x10,0x10,0x10,0x10,0x10 },
+    /* 0xF6: ╔ */ { 0x00,0x00,0x00,0x00,0x00,0x3F,0x20,0x20, 0x20,0x2F,0x28,0x28,0x28,0x28,0x28,0x28 },
+    /* 0xF7: ╗ */ { 0x00,0x00,0x00,0x00,0x00,0xFC,0x04,0x04, 0x04,0xF4,0x14,0x14,0x14,0x14,0x14,0x14 },
+    /* 0xF8: ╚ */ { 0x28,0x28,0x28,0x28,0x28,0x2F,0x20,0x20, 0x20,0x3F,0x00,0x00,0x00,0x00,0x00,0x00 },
+    /* 0xF9: ╝ */ { 0x14,0x14,0x14,0x14,0x14,0xF4,0x04,0x04, 0x04,0xFC,0x00,0x00,0x00,0x00,0x00,0x00 },
+    /* 0xFA: ═ */ { 0x00,0x00,0x00,0x00,0x00,0xFF,0x00,0x00, 0x00,0xFF,0x00,0x00,0x00,0x00,0x00,0x00 },
+    /* 0xFB: ║ */ { 0x28,0x28,0x28,0x28,0x28,0x28,0x28,0x28, 0x28,0x28,0x28,0x28,0x28,0x28,0x28,0x28 },
+    /* 0xFC: █ */ { 0x7E,0x7E,0x7E,0x7E,0x7E,0x7E,0x7E,0x7E, 0x7E,0x7E,0x7E,0x7E,0x7E,0x7E,0x7E,0x7E },
+    /* 0xFD: ░ */ { 0x55,0xAA,0x55,0xAA,0x55,0xAA,0x55,0xAA, 0x55,0xAA,0x55,0xAA,0x55,0xAA,0x55,0xAA }
+};
+
+/* 14 custom 8x8 glyphs for 60-row mode (Font 1 at XR_TILE_ADDR + 0x0800) */
+static const uint8_t glyphs_8x8[NUM_BOX_GLYPHS][8] = {
+    /* 0xF0: ┌ */ { 0x00,0x00,0x00,0x1F,0x10,0x10,0x10,0x10 },
+    /* 0xF1: ┐ */ { 0x00,0x00,0x00,0xF8,0x08,0x08,0x08,0x08 },
+    /* 0xF2: └ */ { 0x10,0x10,0x10,0x1F,0x00,0x00,0x00,0x00 },
+    /* 0xF3: ┘ */ { 0x08,0x08,0x08,0xF8,0x00,0x00,0x00,0x00 },
+    /* 0xF4: ─ */ { 0x00,0x00,0x00,0xFF,0x00,0x00,0x00,0x00 },
+    /* 0xF5: │ */ { 0x10,0x10,0x10,0x10,0x10,0x10,0x10,0x10 },
+    /* 0xF6: ╔ */ { 0x00,0x00,0x3F,0x20,0x2F,0x28,0x28,0x28 },
+    /* 0xF7: ╗ */ { 0x00,0x00,0xFC,0x04,0xF4,0x14,0x14,0x14 },
+    /* 0xF8: ╚ */ { 0x28,0x28,0x2F,0x20,0x3F,0x00,0x00,0x00 },
+    /* 0xF9: ╝ */ { 0x14,0x14,0xF4,0x04,0xFC,0x00,0x00,0x00 },
+    /* 0xFA: ═ */ { 0x00,0x00,0xFF,0x00,0xFF,0x00,0x00,0x00 },
+    /* 0xFB: ║ */ { 0x28,0x28,0x28,0x28,0x28,0x28,0x28,0x28 },
+    /* 0xFC: █ */ { 0x7E,0x7E,0x7E,0x7E,0x7E,0x7E,0x7E,0x7E },
+    /* 0xFD: ░ */ { 0x55,0xAA,0x55,0xAA,0x55,0xAA,0x55,0xAA }
+};
+
+static uint16_t saved_tile_words[NUM_BOX_GLYPHS][8];
+
+static void install_box_glyphs(bool mode_60) {
+    if (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR == 0 || glyphs_live) return;
+    xv_prep();
+
+    uint16_t base_addr   = mode_60 ? (uint16_t)(XR_TILE_ADDR + 0x0800U) : (uint16_t)XR_TILE_ADDR;
+    uint16_t words_glyph = mode_60 ? 4U : 8U;
+
+    for (uint16_t g = 0; g < NUM_BOX_GLYPHS; g++) {
+        uint16_t addr = (uint16_t)(base_addr + ((0xF0U + g) * words_glyph));
+        xmem_getw_next_addr(addr);
+        for (uint16_t w = 0; w < words_glyph; w++) {
+            saved_tile_words[g][w] = xmem_getw_next();
+        }
+        xmem_setw_next_addr(addr);
+        for (uint16_t w = 0; w < words_glyph; w++) {
+            uint8_t hi = mode_60 ? glyphs_8x8[g][w * 2U]      : glyphs_8x16[g][w * 2U];
+            uint8_t lo = mode_60 ? glyphs_8x8[g][w * 2U + 1U] : glyphs_8x16[g][w * 2U + 1U];
+            xmem_setw_next((uint16_t)(((uint16_t)hi << 8) | (uint16_t)lo));
+        }
+    }
+    glyphs_live = true;
+}
+
+static void restore_box_glyphs(void) {
+    if (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR == 0 || !glyphs_live) return;
+    xv_prep();
+
+    uint16_t base_addr   = init_was_60 ? (uint16_t)(XR_TILE_ADDR + 0x0800U) : (uint16_t)XR_TILE_ADDR;
+    uint16_t words_glyph = init_was_60 ? 4U : 8U;
+
+    for (uint16_t g = 0; g < NUM_BOX_GLYPHS; g++) {
+        uint16_t addr = (uint16_t)(base_addr + ((0xF0U + g) * words_glyph));
+        xmem_setw_next_addr(addr);
+        for (uint16_t w = 0; w < words_glyph; w++) {
+            xmem_setw_next(saved_tile_words[g][w]);
+        }
+    }
+    glyphs_live = false;
+}
+
 void xtui_init(void) {
     scr_cols = 80;
-    scr_rows = 60;
+    scr_rows = 30;
 
     if (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR != 0) {
         xv_prep();
         uint16_t vw = xosera_vid_width();
+        uint16_t tc = xreg_getw(PA_TILE_CTRL);
+        init_was_60 = ((tc & 0x000FU) == 0x0007U);
         scr_cols = (vw >= 800) ? 106 : 80;
+        scr_rows = init_was_60 ? 60 : 30;
     }
+
+    install_box_glyphs(init_was_60);
 
     memset(prev_buf, 0xFF, sizeof(prev_buf));
     xtui_clear(XTUI_ATTR(XTUI_COL_SILVER, XTUI_COL_BLACK));
-    /* Always select Xosera Font 2 (PC 8x8 CP437 box glyphs), disable wrap & hw cursor */
-    out_str("\x1b*\x1b[0m\x1b[?7l\x1b[?25l\x1b[2J\x1b[H");
+
+    out_str(init_was_60
+            ? "\x1b)\x1b[0m\x1b[?7l\x1b[?25l\x1b[2J\x1b[H"
+            : "\x1b(\x1b[0m\x1b[?7l\x1b[?25l\x1b[2J\x1b[H");
 }
 
 void xtui_shutdown(void) {
-    /* Restore autowrap (\x1b[?7h) & blinking cursor (\x1b[?25h) */
-    out_str("\x1b(\x1b[0m\x1b[?7h\x1b[?25h\x1b[2J\x1b[H");
+    restore_box_glyphs();
+    out_str(init_was_60
+            ? "\x1b)\x1b[0m\x1b[?7h\x1b[?25h\x1b[2J\x1b[H"
+            : "\x1b(\x1b[0m\x1b[?7h\x1b[?25h\x1b[2J\x1b[H");
 }
 
 uint8_t xtui_cols(void) { return scr_cols; }
@@ -98,13 +205,12 @@ void xtui_fill_rect(int x, int y, int w, int h, char ch, uint8_t attr) {
 void xtui_draw_box(int x, int y, int w, int h, bool dbl, const char *title, uint8_t attr) {
     if (w < 2 || h < 2) return;
 
-    /* IBM CP437 box-drawing glyphs (row 7 of Xosera ST/PC fonts) */
-    char tl = (char)(dbl ? 0xC9 : 0xDA); /* ╔ or ┌ */
-    char tr = (char)(dbl ? 0xBB : 0xBF); /* ╗ or ┐ */
-    char bl = (char)(dbl ? 0xC8 : 0xC0); /* ╚ or └ */
-    char br = (char)(dbl ? 0xBC : 0xD9); /* ╝ or ┘ */
-    char hz = (char)(dbl ? 0xCD : 0xC4); /* ═ or ─ */
-    char vt = (char)(dbl ? 0xBA : 0xB3); /* ║ or │ */
+    char tl = (char)(dbl ? GLYPH_TL_D : GLYPH_TL_S);
+    char tr = (char)(dbl ? GLYPH_TR_D : GLYPH_TR_S);
+    char bl = (char)(dbl ? GLYPH_BL_D : GLYPH_BL_S);
+    char br = (char)(dbl ? GLYPH_BR_D : GLYPH_BR_S);
+    char hz = (char)(dbl ? GLYPH_HZ_D : GLYPH_HZ_S);
+    char vt = (char)(dbl ? GLYPH_VT_D : GLYPH_VT_S);
 
     xtui_putc(x, y, tl, attr);
     xtui_putc(x + w - 1, y, tr, attr);
@@ -132,7 +238,7 @@ void xtui_draw_box(int x, int y, int w, int h, bool dbl, const char *title, uint
 }
 
 void xtui_draw_hline(int x, int y, int w, bool dbl, uint8_t attr) {
-    char hz = (char)(dbl ? 0xCD : 0xC4);
+    char hz = (char)(dbl ? GLYPH_HZ_D : GLYPH_HZ_S);
     for (int c = x; c < x + w; c++) xtui_putc(c, y, hz, attr);
 }
 
@@ -171,7 +277,7 @@ void xtui_list_draw(xtui_list_t *lst) {
         int sb_x  = (int)lst->x + (int)lst->w - 1;
         int thumb = (lst->top_index * (vis - 1)) / (lst->item_count - vis);
         for (int r = 0; r < vis; r++) {
-            xtui_putc(sb_x, (int)lst->y + 1 + r, (char)((r == thumb) ? 0xDB : 0xB0), b_attr);
+            xtui_putc(sb_x, (int)lst->y + 1 + r, (char)((r == thumb) ? GLYPH_SB_T : GLYPH_SB_B), b_attr);
         }
     }
 }
@@ -225,7 +331,6 @@ void xtui_message_box(const char *title, const char *line1, const char *line2) {
     }
 }
 
-/* Standard ANSI SGR color indices 0..7 (bit 3 = bold/bright attribute) */
 static const uint8_t ansi_base[8] = {
     30, /* 0: Black   */
     34, /* 1: Blue    */

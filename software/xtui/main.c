@@ -106,8 +106,6 @@ static uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *d
 #define EFP_PROG_EXIT_ADDR 0x00000490UL
 
 static bool sd_inited = false;
-//static uint32_t saved_prog_exit = 0;
-//static uint32_t saved_xtui_sp   = 0;
 
 extern void launch_and_return(uint8_t *entry);
 
@@ -316,10 +314,10 @@ static void load_sd_dir(const char *path) {
             }
             files[file_count].size       = dirent_u.ent.size;
             files[file_count].cluster    = dirent_u.ent.cluster;
-//            files[file_count].write_date = dirent_u.ent.write_date;
-//            files[file_count].write_time = dirent_u.ent.write_time;
-	    files[file_count].write_date = 0;
-	    files[file_count].write_time = 0;
+            files[file_count].write_date = dirent_u.ent.write_date;
+            files[file_count].write_time = dirent_u.ent.write_time;
+//	    files[file_count].write_date = 0;
+//	    files[file_count].write_time = 0;
             files[file_count].is_dir     = dirent_u.ent.is_dir;
             file_count++;
         }
@@ -641,13 +639,20 @@ void kmain(void) {
             } else {
                 left_list.focused = false; right_list.focused = true;
             }
-        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'x' || ev.ch == 'X')) {
-            if (left_list.focused && left_list.sel_index < file_count && !files[left_list.sel_index].is_dir) {
+    } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'x' || ev.ch == 'X')) {
+        if (left_list.focused && left_list.sel_index < file_count && !files[left_list.sel_index].is_dir) {
+            const dir_entry_t *sel = &files[left_list.sel_index];
+            if (!has_ext_ci(sel->name, "BIN")) {
+                xtui_message_box("Run Binary", "Not a .BIN executable:", sel->name);
+            } else {
                 char path[160];
-                if (strcmp(cur_dir, "/") == 0) snprintf(path, sizeof(path), "/%s", files[left_list.sel_index].name);
-                else                           snprintf(path, sizeof(path), "%s/%s", cur_dir, files[left_list.sel_index].name);
-                run_sd_binary(path, &files[left_list.sel_index]);
+                if (strcmp(cur_dir, "/") == 0) snprintf(path, sizeof(path), "/%s", sel->name);
+                else                           snprintf(path, sizeof(path), "%s/%s", cur_dir, sel->name);
+                run_sd_binary(path, sel);
+                load_sd_dir(cur_dir);
+                left_list.item_count = file_count;
             }
+        }
         } else if (ev.type == EV_KEY_CHAR && (ev.ch == '1' || ev.ch == '2')) {
             strcpy(cur_dir, "/");
             load_sd_dir(cur_dir);
