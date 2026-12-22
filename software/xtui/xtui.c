@@ -1,4 +1,3 @@
-
 #include "xtui.h"
 #include <stdio.h>
 #include <string.h>
@@ -25,15 +24,16 @@ static uint8_t prev_mx  = 40;
 static uint8_t prev_my  = 15;
 static uint8_t prev_btn = 0;
 
-static void out_str(const char *s) { 
-	e68Print((char *)s); 
+static void out_str(const char *s) {
+//        e68Print((char *)s);
+        mcPrint((char *)s);
 }
 
 #define VDB_XOSERA_BASE_ADDR 0x0000117CUL
 
 void xtui_init(void) {
     scr_cols = 80;
-    scr_rows = 30;
+    scr_rows = 60;
 
     if (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR != 0) {
         xv_prep();
@@ -43,11 +43,13 @@ void xtui_init(void) {
 
     memset(prev_buf, 0xFF, sizeof(prev_buf));
     xtui_clear(XTUI_ATTR(XTUI_COL_SILVER, XTUI_COL_BLACK));
-    out_str("\x1b[0m\x1b[2J\x1b[H");
+    /* Always select Xosera Font 2 (PC 8x8 CP437 box glyphs), disable wrap & hw cursor */
+    out_str("\x1b*\x1b[0m\x1b[?7l\x1b[?25l\x1b[2J\x1b[H");
 }
 
 void xtui_shutdown(void) {
-    out_str("\x1b[0m\x1b[2J\x1b[H");
+    /* Restore autowrap (\x1b[?7h) & blinking cursor (\x1b[?25h) */
+    out_str("\x1b(\x1b[0m\x1b[?7h\x1b[?25h\x1b[2J\x1b[H");
 }
 
 uint8_t xtui_cols(void) { return scr_cols; }
@@ -92,16 +94,17 @@ void xtui_fill_rect(int x, int y, int w, int h, char ch, uint8_t attr) {
         }
     }
 }
-//cut
+
 void xtui_draw_box(int x, int y, int w, int h, bool dbl, const char *title, uint8_t attr) {
     if (w < 2 || h < 2) return;
-    /* CP437 box-drawing glyphs (supported by Xosera XANSI font) */
-    char tl = '+';
-    char tr = '+';
-    char bl = '+';
-    char br = '+';
-    char hz = dbl ? '=' : '-';
-    char vt = '|';
+
+    /* IBM CP437 box-drawing glyphs (row 7 of Xosera ST/PC fonts) */
+    char tl = (char)(dbl ? 0xC9 : 0xDA); /* ╔ or ┌ */
+    char tr = (char)(dbl ? 0xBB : 0xBF); /* ╗ or ┐ */
+    char bl = (char)(dbl ? 0xC8 : 0xC0); /* ╚ or └ */
+    char br = (char)(dbl ? 0xBC : 0xD9); /* ╝ or ┘ */
+    char hz = (char)(dbl ? 0xCD : 0xC4); /* ═ or ─ */
+    char vt = (char)(dbl ? 0xBA : 0xB3); /* ║ or │ */
 
     xtui_putc(x, y, tl, attr);
     xtui_putc(x + w - 1, y, tr, attr);
@@ -129,7 +132,7 @@ void xtui_draw_box(int x, int y, int w, int h, bool dbl, const char *title, uint
 }
 
 void xtui_draw_hline(int x, int y, int w, bool dbl, uint8_t attr) {
-   char hz = dbl ? '=' : '-';
+    char hz = (char)(dbl ? 0xCD : 0xC4);
     for (int c = x; c < x + w; c++) xtui_putc(c, y, hz, attr);
 }
 
@@ -148,7 +151,7 @@ void xtui_list_draw(xtui_list_t *lst) {
     if (lst->sel_index >= lst->top_index + vis) lst->top_index = lst->sel_index - vis + 1;
     if (lst->top_index < 0) lst->top_index = 0;
 
-    char row_txt[XTUI_MAX_COLS];
+    static char row_txt[XTUI_MAX_COLS];
     for (int r = 0; r < vis; r++) {
         int idx = lst->top_index + r;
         int ry  = (int)lst->y + 1 + r;
@@ -168,7 +171,7 @@ void xtui_list_draw(xtui_list_t *lst) {
         int sb_x  = (int)lst->x + (int)lst->w - 1;
         int thumb = (lst->top_index * (vis - 1)) / (lst->item_count - vis);
         for (int r = 0; r < vis; r++) {
-            xtui_putc(sb_x, (int)lst->y + 1 + r, (r == thumb) ? '#' : '.', b_attr);
+            xtui_putc(sb_x, (int)lst->y + 1 + r, (char)((r == thumb) ? 0xDB : 0xB0), b_attr);
         }
     }
 }
@@ -235,10 +238,10 @@ static const uint8_t ansi_base[8] = {
 };
 
 static char span_buf[128];
+static char esc[32];
 
 void xtui_refresh(void) {
     uint8_t cur_attr = 0xFF;
-    char esc[24];
 
     uint8_t mx = (prev_mx < scr_cols) ? prev_mx : 0;
     uint8_t my = (prev_my < scr_rows) ? prev_my : 0;
@@ -252,6 +255,7 @@ void xtui_refresh(void) {
                 c++;
                 continue;
             }
+
             snprintf(esc, sizeof(esc), "\x1b[%u;%uH", (unsigned)(r + 1), (unsigned)(c + 1));
             out_str(esc);
 
@@ -268,10 +272,15 @@ void xtui_refresh(void) {
                     cur_attr = a;
                     uint8_t fg = a & 0x0FU;
                     uint8_t bg = (a >> 4) & 0x07U;
-                    snprintf(esc, sizeof(esc), "\x1b[0m%s\x1b[%um\x1b[%um",
-                             (fg >= 8) ? "\x1b[1m" : "",
-                             (unsigned)ansi_base[fg & 0x07U],
-                             (unsigned)(ansi_base[bg] + 10U));
+                    if (fg >= 8) {
+                        snprintf(esc, sizeof(esc), "\x1b[1;%u;%um",
+                                 (unsigned)ansi_base[fg & 0x07U],
+                                 (unsigned)(ansi_base[bg] + 10U));
+                    } else {
+                        snprintf(esc, sizeof(esc), "\x1b[0;%u;%um",
+                                 (unsigned)ansi_base[fg],
+                                 (unsigned)(ansi_base[bg] + 10U));
+                    }
                     out_str(esc);
                 }
                 span_buf[slen++] = cur_buf[r][c].ch;
