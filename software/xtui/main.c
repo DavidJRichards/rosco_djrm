@@ -45,7 +45,6 @@ static int         view_row_count = 0;
 static view_mode_t view_mode = VIEW_TXT;
 static char        active_file[64] = "(None)";
 
-static uint8_t     exec_stage[131072];
 static uint16_t    xra_palette[256];
 static uint16_t    xra_chunk[4096];
 
@@ -104,22 +103,32 @@ static uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *d
     return done;
 }
 
+#define EFP_PROG_EXIT_ADDR 0x00000490UL
+
+static bool sd_inited = false;
+//static uint32_t saved_prog_exit = 0;
+//static uint32_t saved_xtui_sp   = 0;
+
+extern void launch_and_return(uint8_t *entry);
+
 static void run_sd_binary(const char *full_path, const dir_entry_t *ent) {
-    uint32_t total = 0;
-    FILE *f = fl_fopen(full_path, "rb");
+    uint8_t *load_addr = (uint8_t *)0x00040000UL;
+    uint32_t max_bytes = 0x00040000UL;
+    uint32_t total     = 0;
+
+    FILE *f = fl_fopen(full_path, "r");
     if (!f && full_path[0] == '/') {
-        f = fl_fopen(full_path + 1, "rb");
+        f = fl_fopen(full_path + 1, "r");
     }
 
     if (f) {
-        size_t n = 0;
-        while (total < sizeof(exec_stage) &&
-               (n = fl_fread(exec_stage + total, 1, 4096, f)) > 0) {
-            total += (uint32_t)n;
+        int c = 0;
+        while (total < max_bytes && (c = fl_fread(load_addr + total, 1, 512, f)) > 0) {
+            total += (uint32_t)c;
         }
         fl_fclose(f);
     } else if (ent && ent->size > 0) {
-        total = read_by_cluster(ent->cluster, ent->size, exec_stage, sizeof(exec_stage));
+        total = read_by_cluster(ent->cluster, ent->size, load_addr, max_bytes);
     } else {
         xtui_message_box("Execute Error", "Cannot open binary:", full_path);
         return;
@@ -130,9 +139,19 @@ static void run_sd_binary(const char *full_path, const dir_entry_t *ent) {
         return;
     }
 
-    char info[44];
-    snprintf(info, sizeof(info), "Staged %lu bytes (exec WIP)", (unsigned long)total);
-    xtui_message_box("Binary Loader [WIP]", full_path, info);
+    xtui_shutdown();
+
+    /* Hand off to child; resumes right here if child exits via EFP_PROG_EXIT */
+    launch_and_return(load_addr);
+
+    /* Restore Xosera text console, re-mount SD FAT state, and re-init xtui */
+    while (mcCheckchar()) {
+        (void)mcReadchar();
+    }
+    printf("\033c");
+    sd_inited     = false;
+    xtui_fs_ready = false;
+    xtui_init();
 }
 
 static void view_xra_fullscreen(const char *full_path) {
@@ -254,7 +273,7 @@ static void view_xra_fullscreen(const char *full_path) {
     xtui_init();
 }
 
-static bool sd_inited = false;
+//static bool sd_inited = false;
 static FL_DIR dirstat;
 static union {
     struct fs_dir_ent ent;

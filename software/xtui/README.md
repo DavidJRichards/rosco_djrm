@@ -1,94 +1,89 @@
-# xtui — Zero-Allocation Text UI Framework & File Commander for rosco_m68k
+# xtui — Zero-Allocation Text UI Framework & File Commander
 
-`xtui` is a bare-metal, zero-`malloc` **Text User Interface (TUI) library** and **Dual-Pane SD File Commander** built for **rosco_m68k Classic v2 (68030)** and **Xosera** text modes (`640x480` `80x30` default, scaling dynamically up to `848x480` `106x60`).
+`xtui` is a lightweight, zero-heap-allocation Text User Interface (TUI) library and dual-pane SD card file manager written in C11 and Motorola 68030 assembly for the **rosco_m68k** (`68030` + **Xosera** FPGA video) platform.
 
----
-
-## 1. Visual Layout & ANSI / CP437 UI Mockup
+## Screen Layout (`80×60` / `106×60` PC CP437)
 
 ```text
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ ROSCO COMMANDER  [TAB]Pane [X]Run [H]Hex [I]Info [1/2]Drv [Q]Quit            │
-╔══════════════════════════════════════╗┌──────────────────────────────────────┐
-║ /SOFTWARE/XCLOCK                     ║│ /SOFTWARE/XCLOCK/README.MD           │
-╟──────────────────────────────────────╢├──────────────────────────────────────┤
-║ [..]                                 ║│ # xclock — Xosera Graphical RTC Cloc█│
-║ [DOCS]                               ║│                                     ░│
-║ Makefile                        412  ║│ `xclock` is a bare-metal `320x240`  ░│
-║ README.md                      4890  ║│ 16-color (`4-bpp`) Xosera graphical ░│
-║ main.c                        11240  ║│ clock, live DS18B20 temperature     ░│
-║ xclock.bin                    29696 █║│ monitor, and 24C32 I2C EEPROM data- ░│
-║ xclock.elf                    84120 ░║│ log viewer for the **rosco_m68k     ░│
-║ xclock_gfx.c                   6420 ░║│ Classic v2 (68030)** expansion      ░│
-║ xclock_gfx.h                   2180 ░║│ board.                              ░│
-║ xclock_log.c                   8910 ░║│                                     ░│
-║ xclock_log.h                   1540 ░║│ ----------------------------------- ░│
-║                                     ░║│                                     ░│
-║         [ ▒▒ Inverted Mouse ]       ░║│ ## 1. Hardware & Firmware           ░│
-║         [    Pointer Block  ]       ░║│                                     ░│
+ROSCO COMMANDER  [TAB]Pane [X]Run [H]Hex [I]Info [1/2]Drv [Q]Quit
+╔ / ═══════════════════════════════════╗┌ /fiann.xra ──────────────────────────┐
+║[DIR1]                                █│Name: fiann.xra                       │
+║[DIR2]                                ░│Path: /                               │
+║captain.txt                       1392░│Size: 77328 bytes                     │
+║fiann.xra                        77328░│Clus: 0x0000001A                      │
+║mouse_demo.bin                   21480░│                                      │
+║readme.md                         7036░│Type: Xosera Raw Image (XRAW)         │
+║xclock.bin                       34920░│Geom: 320x240, 8-bpp (256-col)        │
+║                                      ░│Act : Enter = View Full-Screen        │
 ╚══════════════════════════════════════╝└──────────────────────────────────────┘
-│ Dir:/SOFTWARE/XCLOCK (11) | View:/SOFTWARE/XCLOCK/README.MD [TXT] | Enter:Open│
-└──────────────────────────────────────────────────────────────────────────────┘
+Dir:/ (42) | View:INFO: fiann.xra [INF] | Arrows/Mouse:Nav  Enter:Open
 ```
 
-### Visual Elements Shown Above
-* **Active Focus Highlighting:** The focused pane (`Left` above) switches automatically from a single-line cyan border (`┌─┐`) to a bold double-line yellow border (`╔═╗`), while the selected row highlights in reverse video (`xclock.bin`).
-* **Proportional Scrollbars (`█` / `░`):** Right-edge scrollbar thumbs scale dynamically against total item count and visible rows.
-* **Hardware-Free Mouse Cursor:** Reads `(X, Y, Buttons)` directly from `kemojo_ikbd` (`0x000003F8`) and inverts the foreground/background attribute (`attr ^ 0x77`) of the hovered cell without corrupting underlying text.
+* **Active Pane (`╔═══╗`):** Double-line CP437 border highlighted in bright yellow (`XTUI_COL_YELLOW`) with an inverted selection bar and proportional scrollbar (`█` / `░`).
+* **Inactive Pane (`┌───┐`):** Single-line CP437 border in cyan (`XTUI_COL_CYAN`).
+* **Right Pane Modes:** Switches dynamically between **`[TXT]`** (ASCII text), **`[HEX]`** (8-byte hex + ASCII dump), and **`[INF]`** (live File Properties & header inspection).
 
----
+## Features
 
-## 2. Design Philosophy
+* **Zero-Allocation Shadow Grid (`xtui.c`, `xtui.h`):**
+  * Static shadow buffers (`cur_buf` / `prev_buf`) up to `106 × 60` cells with dirty-span diffing so only changed character/attribute runs are transmitted over ANSI (`XANSI`).
+  * Selects Xosera Font 2 (`\x1b*`, IBM PC `8 × 8` CP437) for double-line (`╔═══╗`) active frames, single-line (`┌───┐`) inactive frames, and proportional scrollbars (`█` / `░`).
+  * Auto-detects `80 × 60` (`640 × 480`) and `106 × 60` (`848 × 480`) Xosera display modes.
+* **Dual-Pane SD File Commander (`main.c`):**
+  * **Left Pane:** Navigates directories (`..` parent traversal) and lists files with flush-right byte sizes (`MAX_FILES = 256`).
+  * **Right Pane (3 View Modes):**
+    * **`[TXT]` ASCII Text Viewer:** Handles Unix (`LF`), DOS (`CRLF`), and classic Mac / Atari ST (`CR`) line endings (`16 KB` preview buffer).
+    * **`[HEX]` Hex + ASCII Dump:** On-the-fly 8-byte-per-row hex and printable ASCII dump for any file, including `.BIN` executables and `.XRA` images.
+    * **`[INF]` Live File Info Panel:** Displays full filename, directory path, byte size, starting FAT cluster, detected file format (`.XRA` resolution/color depth, `.BIN` `_init` load target address, source/text line endings), and a 16-byte header hex dump.
+* **Full-Screen `.XRA` Image Viewer:**
+  * Pressing `Enter` on an `.XRA` (`XRAW`) image switches Xosera into `320 × 240` or `424 × 240` `8-bpp` (256-color) graphics mode, renders the full-screen image, waits for a keypress, and restores the `XANSI` text UI.
+* **Child `.BIN` Execution (`exec_hook.S`):**
+  * Loads `.BIN` programs to `0x00040000`, flushes `68030` instruction/data caches (`CACR = 0x0808`), and hooks `EFP_PROG_EXIT` (`0x00000490`) to catch clean `exit()` returns back into `xtui`.
+* **Keyboard & Mouse Input:**
+  * Supports ANSI cursor/navigation keys (`Up`, `Down`, `PgUp`, `PgDn`, `Home`, `End`, `Tab`, `Enter`, `Esc`) and polls the `kemojo_ikbd` low-RAM mouse mirror (`0x000003F8`–`0x000003FC`) for pointer rendering and click selection.
 
-`xtui` is engineered specifically for eventual integration into **boot menus, `memmon`, or ROM Stage 2** on the 68030:
+## Controls
 
-1. **Zero Heap Allocation (100% Static `.bss`):** All shadow buffers (`cur_buf` / `prev_buf` for up to `106x60` cells = `12.7 KB`) and preview buffers live in static `.bss` with zero `malloc()` / `free()` fragmentation.
-2. **Shadow-Buffer Dirty-Span Rendering:** `xtui_refresh()` diffs `cur_buf` against `prev_buf` and emits ANSI cursor-positioning (`ESC[y;xH`) and SGR color (`ESC[3x;4xm`) sequences *only* for changed character runs—keeping Xosera `XANSI` and serial terminal updates fast and flicker-free.
-3. **Callback-Driven Virtual Lists (`xtui_row_cb_t`):** Lists do not own or duplicate string arrays; instead, a lightweight row callback formats visible rows on demand, making it trivial to browse large SD directories, hex dumps, or live serial scrollback buffers.
-4. **Resolution-Adaptive Geometry:** Queries active Xosera playfield dimensions (`640x480` -> `80x30` default, or `106x30` / `80x60` / `106x60` via `vidmode`) at `xtui_init()` and proportions panes automatically.
-5. **Unified Keyboard & Mouse Input:** Normalizes raw serial/IKBD characters, VT100/ANSI arrow/paging escape sequences, and `kemojo_ikbd` mouse clicks into a single `xtui_event_t` stream.
-
----
-
-## 3. Commander Demo Controls (`xtui_demo`)
-
-| Input | Action |
+| Key / Input | Action |
 | :--- | :--- |
-| **`Up` / `Down`** or **Mouse Click** | Move selection bar in active pane (clicking an inactive pane focuses it; clicking the selected row opens/executes it) |
-| **`PgUp` / `PgDn` / `Home` / `End`** | Jump a full page or to the top/bottom of the list |
-| **`Tab`** | Switch active focus between the **Left (Directory)** and **Right (Viewer)** panes |
-| **`Enter`** | Enter directory (`[DIR]` / `[..]`), execute `.BIN` program, or load file into the right-hand viewer |
-| **`X`** | Explicitly execute the selected binary file at `_LOAD_ADDRESS` (`0x00080000` with `68030` `CACR` cache flush) |
-| **`H`** | Toggle the right-hand viewer between **ASCII Text (`[TXT]`)** and **8-Byte Hex Dump (`[HEX]`)** |
-| **`I`** | Open a modal **File Properties** dialog showing exact byte size and type |
-| **`1` / `2`** | Select SD drive `0:` or `1:` and reload root directory |
-| **`Q`** or **`Esc`** | Exit `xtui_demo` and restore the standard Xosera text console |
+| `Up` / `Down` | Move selection bar in focused pane |
+| `PgUp` / `PgDn` | Scroll one page up / down |
+| `Home` / `End` | Jump to first / last item |
+| `Tab` | Switch focus between left file list and right viewer pane |
+| `Enter` | Open directory, preview text/hex file, view `.XRA` image, or run `.BIN` |
+| `X` | Execute selected `.BIN` binary directly |
+| `H` | Toggle `[HEX]` / `[TXT]` view mode (works on text, `.BIN`, and `.XRA` files) |
+| `I` | Toggle `[INF]` live File Properties & header inspection panel |
+| `1` / `2` | Reload root directory `/` |
+| `Mouse Move / Click` | Move inverted block cursor and select/activate list rows |
+| `Q` / `Esc` | Exit `xtui` and restore standard console |
 
----
+## Building & Uploading
 
-## 4. Core Library API (`xtui.h`)
+Requires the `m68k-elf-gcc` toolchain, `ROSCO_M68K_DIR`, and `XOSERA_M68K_API` configured in your environment:
 
-* **Lifecycle & Screen Metrics:** `xtui_init()`, `xtui_shutdown()`, `xtui_cols()`, `xtui_rows()`
-* **Cell & Box Primitives:** `xtui_clear()`, `xtui_putc()`, `xtui_puts()`, `xtui_puts_clipped()`, `xtui_fill_rect()`, `xtui_draw_box()`, `xtui_draw_hline()`
-* **Widgets & Dialogs:** `xtui_list_draw()`, `xtui_list_handle_event()`, `xtui_message_box()`
-* **Flush & Input:** `xtui_refresh()`, `xtui_poll_event(&ev)`
+```bash
+cd software/xtui
+make clean && make
+```
 
----
+To upload `xtui.bin` to `memmon` (`0x00080000`) and save to SD card via `rxs`:
 
-## 5. Building, Documentation & Uploading
+```bash
+make sd
+```
 
-From `software/xtui/` (or via top-level `software/Makefile`):
+To generate Doxygen HTML and Graphviz SVG call graphs:
 
-    # Build xtui_demo.elf and xtui_demo.bin
-    make
+```bash
+doxygen Doxyfile
+```
 
-    # Generate Doxygen + Graphviz SVG call graphs
-    doxygen && open docs/doxygen/html/index.html
+## File Layout
 
-    # Build and upload to SD card via serial E-Kermit
-    make sd
-
-To run from `memmon` (`030>` prompt):
-
-    030> load /xtui_demo.bin
-    030> go
+* `xtui.h` — Public TUI API, color/attribute macros, event types, and virtual list widget definitions.
+* `xtui.c` — Shadow buffer renderer, CP437 box-drawing primitives, dirty-span ANSI emitter, and IKBD/keyboard input polling.
+* `main.c` — Dual-pane SD Commander application, FAT cluster reader fallback, 3-mode viewer (`[TXT]`/`[HEX]`/`[INF]`), full-screen `.XRA` viewer, and binary loader.
+* `exec_hook.S` — `68030` register/stack preservation and `EFP_PROG_EXIT` (`0x00000490`) return trampoline for child `.BIN` execution.
+* `Makefile` — Builds `xtui.elf` and `xtui.bin` linked at `0x00080000` (`hugerom_rosco_m68k_program.ld`).
+* `Doxyfile` — Doxygen + Graphviz configuration inheriting `../Doxyfile`.

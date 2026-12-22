@@ -1,7 +1,8 @@
-SUBDIRS = kemojo_ikbd libikbd_mouse mouse_demo memmon xclock tetris sound_test kaleido flash_memmon
+SUBDIRS = kemojo_ikbd libikbd_mouse mouse_demo memmon xclock tetris sound_test kaleido flash_memmon xtui sdtest
 DIST_DIR = dist
 SD_DIR   = $(DIST_DIR)/sdcard
 STAMP   := $(shell date +%Y%m%d-%H%M)
+TAG     := release-$(STAMP)
 
 all: tsr lib apps
 
@@ -21,8 +22,14 @@ apps: lib
 	$(MAKE) -C sound_test
 	$(MAKE) -C kaleido
 	$(MAKE) -C flash_memmon
+	$(MAKE) -C xtui
+	$(MAKE) -C sdtest
 
 release: all
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		echo "ERROR: Uncommitted changes detected. Commit your changes before running 'make release'."; \
+		exit 1; \
+	fi
 	rm -rf $(SD_DIR)
 	mkdir -p $(SD_DIR)
 	cp -f kemojo_ikbd/roscode1.bin       $(SD_DIR)/ROSCODE1.BIN
@@ -34,8 +41,19 @@ release: all
 	cp -f sound_test/sound_test.bin     $(SD_DIR)/SNDTEST.BIN
 	cp -f kaleido/kaleido.bin           $(SD_DIR)/KALEIDO.BIN
 	cp -f xclock/xclock.bin             $(SD_DIR)/XCLOCK.BIN
+	cp -f xtui/xtui.bin                 $(SD_DIR)/XTUI.BIN
+	cp -f sdtest/sdtest.bin             $(SD_DIR)/SDTEST.BIN
 	cd $(SD_DIR) && zip -q ../rosco-djrm-$(STAMP).zip *.BIN
-	@echo "Created SD card image in $(SD_DIR)/ and archive $(DIST_DIR)/rosco-djrm-$(STAMP).zip"
+	git tag -a "$(TAG)" -m "Release snapshot $(TAG)"
+	git push origin HEAD --tags
+	@if command -v gh >/dev/null 2>&1; then \
+		gh release create "$(TAG)" $(DIST_DIR)/rosco-djrm-$(STAMP).zip $(SD_DIR)/*.BIN \
+			--title "Release $(TAG)" \
+			--notes "Distribution build and source snapshot from commit $$(git rev-parse --short HEAD)"; \
+	fi
+	@echo "Created SD card image in $(SD_DIR)/, archive $(DIST_DIR)/rosco-djrm-$(STAMP).zip, and GitHub tag $(TAG)"
+
+dist: release
 
 clean:
 	for dir in $(SUBDIRS); do \
@@ -43,4 +61,4 @@ clean:
 	done
 	rm -rf $(DIST_DIR)
 
-.PHONY: all tsr lib apps release clean
+.PHONY: all tsr lib apps release dist clean
