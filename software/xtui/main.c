@@ -13,9 +13,10 @@
 #define MAX_VIEW_ROWS 512
 
 typedef enum {
-    VIEW_TXT  = 0,
-    VIEW_HEX  = 1,
-    VIEW_INFO = 2
+    VIEW_DIR  = 0,
+    VIEW_TXT  = 1,
+    VIEW_HEX  = 2,
+    VIEW_INFO = 3
 } view_mode_t;
 
 typedef struct {
@@ -28,30 +29,44 @@ typedef struct {
 } dir_entry_t;
 
 typedef struct {
+    char        path[64];
+    dir_entry_t files[MAX_FILES];
+    int         count;
+} dir_pane_t;
+
+typedef struct {
     char     magic[4];   /* "XRAW" */
     uint16_t width;      /* 320 or 424 */
     uint16_t height;     /* 240 */
     uint8_t  reserved[8];
 } xraw_header_t;
 
-static dir_entry_t files[MAX_FILES];
-static int         file_count = 0;
-static char        cur_dir[64] = "/";
+static dir_pane_t  left_pane  = { .path = "/", .count = 0 };
+static dir_pane_t  right_pane = { .path = "/", .count = 0 };
 
 static uint8_t     view_buf[VIEW_BUF_SIZE];
 static uint32_t    view_len = 0;
 static char        view_lines[MAX_VIEW_ROWS][64];
 static int         view_row_count = 0;
-static view_mode_t view_mode = VIEW_TXT;
+static view_mode_t view_mode = VIEW_DIR;
 static char        active_file[64] = "(None)";
 
 static uint16_t    xra_palette[256];
 static uint16_t    xra_chunk[4096];
+static uint8_t     copy_buf[16384];
 
 static const uint16_t ansi_colors[16] = {
     0x0000, 0x000a, 0x00a0, 0x00aa, 0x0a00, 0x0a0a, 0x0aa0, 0x0aaa,
     0x0555, 0x055f, 0x05f5, 0x05ff, 0x0f55, 0x0f5f, 0x0ff5, 0x0fff
 };
+
+extern void launch_and_return(uint8_t *entry);
+extern int fatfs_init(struct fatfs *fs);
+extern int fatfs_sector_reader(struct fatfs *fs, uint32_t start_cluster, uint32_t offset, uint8_t *target);
+
+static struct fatfs xtui_fs;
+static bool         xtui_fs_ready = false;
+static bool         sd_inited     = false;
 
 static bool has_ext_ci(const char *name, const char *ext) {
     const char *dot = strrchr(name, '.');
@@ -65,11 +80,10 @@ static bool has_ext_ci(const char *name, const char *ext) {
     return (*dot == '\0' && *ext == '\0');
 }
 
-extern int fatfs_init(struct fatfs *fs);
-extern int fatfs_sector_reader(struct fatfs *fs, uint32_t start_cluster, uint32_t offset, uint8_t *target);
-
-static struct fatfs xtui_fs;
-static bool         xtui_fs_ready = false;
+static void build_child_path(char *out, size_t out_sz, const char *dir, const char *name) {
+    if (strcmp(dir, "/") == 0) snprintf(out, out_sz, "/%s", name);
+    else                       snprintf(out, out_sz, "%s/%s", dir, name);
+}
 
 static int xtui_media_read(uint32_t sector, uint8_t *buffer, uint32_t sector_count) {
     SDCard *card = SD_FAT_get_sd_card();
@@ -103,22 +117,83 @@ static uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *d
     return done;
 }
 
-#define EFP_PROG_EXIT_ADDR 0x00000490UL
+static FILE *open_sd_file(const char *full_path, const char *mode) {
+    FILE *f = fl_fopen(full_path, mode);
+    if (!f && full_path[0] == '/') {
+        f = fl_fopen(full_path + 1, mode);
+    }
+    return f;
+}
 
-static bool sd_inited = false;
+static bool sd_file_exists(const char *full_path) {
+    FILE *f = open_sd_file(full_path, "rb");
+    if (f) {
+        fl_fclose(f);
+        return true;
+    }
+    return false;
+}
 
-extern void launch_and_return(uint8_t *entry);
+static bool copy_sd_file(const char *src_path, const dir_entry_t *ent, const char *dst_path, uint32_t *out_written) {
+    if (out_written) *out_written = 0;
+
+    FILE *fin = open_sd_file(src_path, "rb");
+    FILE *fout = open_sd_file(dst_path, "wb");
+    if (!fout) {
+        if (fin) fl_fclose(fin);
+        return false;
+    }
+
+    uint32_t written = 0;
+    if (fin) {
+        int n = 0;
+        while ((n = fl_fread(copy_buf, 1, sizeof(copy_buf), fin)) > 0) {
+            if (fl_fwrite(copy_buf, 1, (size_t)n, fout) != n) {
+                fl_fclose(fin);
+                fl_fclose(fout);
+                return false;
+            }
+            written += (uint32_t)n;
+        }
+        fl_fclose(fin);
+    } else if (ent && ent->size > 0 && ent->cluster != 0) {
+        if (!xtui_fs_ready) {
+            memset(&xtui_fs, 0, sizeof(xtui_fs));
+            xtui_fs.disk_io.read_media = xtui_media_read;
+            if (fatfs_init(&xtui_fs) != 0) {
+                fl_fclose(fout);
+                return false;
+            }
+            xtui_fs_ready = true;
+        }
+        uint32_t sec = 0;
+        uint8_t  sec_buf[512];
+        while (written < ent->size) {
+            if (!fatfs_sector_reader(&xtui_fs, ent->cluster, sec++, sec_buf)) break;
+            uint32_t chunk = ent->size - written;
+            if (chunk > 512U) chunk = 512U;
+            if (fl_fwrite(sec_buf, 1, chunk, fout) != (int)chunk) {
+                fl_fclose(fout);
+                return false;
+            }
+            written += chunk;
+        }
+    } else {
+        fl_fclose(fout);
+        return false;
+    }
+
+    fl_fclose(fout);
+    if (out_written) *out_written = written;
+    return true;
+}
 
 static void run_sd_binary(const char *full_path, const dir_entry_t *ent) {
     uint8_t *load_addr = (uint8_t *)0x00040000UL;
     uint32_t max_bytes = 0x00040000UL;
     uint32_t total     = 0;
 
-    FILE *f = fl_fopen(full_path, "r");
-    if (!f && full_path[0] == '/') {
-        f = fl_fopen(full_path + 1, "r");
-    }
-
+    FILE *f = open_sd_file(full_path, "rb");
     if (f) {
         int c = 0;
         while (total < max_bytes && (c = fl_fread(load_addr + total, 1, 512, f)) > 0) {
@@ -137,16 +212,18 @@ static void run_sd_binary(const char *full_path, const dir_entry_t *ent) {
         return;
     }
 
+    bool was_60 = (xtui_rows() == 60);
     xtui_shutdown();
 
-    /* Hand off to child; resumes right here if child exits via EFP_PROG_EXIT */
     launch_and_return(load_addr);
 
-    /* Restore Xosera text console, re-mount SD FAT state, and re-init xtui */
     while (mcCheckchar()) {
         (void)mcReadchar();
     }
     printf("\033c");
+    if (was_60) {
+        printf("\033)\033[2J\033[H");
+    }
     sd_inited     = false;
     xtui_fs_ready = false;
     xtui_init();
@@ -154,10 +231,7 @@ static void run_sd_binary(const char *full_path, const dir_entry_t *ent) {
 
 static void view_xra_fullscreen(const char *full_path) {
     xv_prep();
-    FILE *f = fl_fopen(full_path, "rb");
-    if (!f && full_path[0] == '/') {
-        f = fl_fopen(full_path + 1, "rb");
-    }
+    FILE *f = open_sd_file(full_path, "rb");
     if (!f) {
         xtui_message_box("XRA Viewer", "Cannot open image:", full_path);
         return;
@@ -230,7 +304,6 @@ static void view_xra_fullscreen(const char *full_path) {
 
     (void)mcReadchar();
 
-    /* Restore Xosera text console & re-initialize xtui shadow buffers */
     xm_setbh(SYS_CTRL, 0x07);
     xreg_setw(COPP_CTRL, 0x0000);
     xm_setbl(INT_CTRL, INT_CTRL_CLEAR_ALL_F);
@@ -271,61 +344,58 @@ static void view_xra_fullscreen(const char *full_path) {
     xtui_init();
 }
 
-//static bool sd_inited = false;
 static FL_DIR dirstat;
 static union {
     struct fs_dir_ent ent;
     uint8_t           pad[512];
 } dirent_u;
 
-static void load_sd_dir(const char *path) {
-    file_count = 0;
+static void load_dir_pane(dir_pane_t *dp) {
+    dp->count = 0;
 
     if (!sd_inited) {
         sd_inited = (SD_check_support() && SD_FAT_initialize());
     }
     if (!sd_inited) {
-        strcpy(files[0].name, "<SD Card Not Ready>");
-        files[0].size = 0; files[0].cluster = 0;
-        files[0].write_date = 0; files[0].write_time = 0;
-        files[0].is_dir = false;
-        file_count = 1;
+        strcpy(dp->files[0].name, "<SD Card Not Ready>");
+        dp->files[0].size = 0; dp->files[0].cluster = 0;
+        dp->files[0].write_date = 0; dp->files[0].write_time = 0;
+        dp->files[0].is_dir = false;
+        dp->count = 1;
         return;
     }
 
-    if (strcmp(path, "/") != 0) {
-        strcpy(files[file_count].name, "..");
-        files[file_count].size       = 0;
-        files[file_count].cluster    = 0;
-        files[file_count].write_date = 0;
-        files[file_count].write_time = 0;
-        files[file_count].is_dir     = true;
-        file_count++;
+    if (strcmp(dp->path, "/") != 0) {
+        strcpy(dp->files[dp->count].name, "..");
+        dp->files[dp->count].size       = 0;
+        dp->files[dp->count].cluster    = 0;
+        dp->files[dp->count].write_date = 0;
+        dp->files[dp->count].write_time = 0;
+        dp->files[dp->count].is_dir     = true;
+        dp->count++;
     }
 
-    if (fl_opendir(path, &dirstat)) {
-        while (file_count < MAX_FILES && fl_readdir(&dirstat, &dirent_u.ent) == 0) {
+    if (fl_opendir(dp->path, &dirstat)) {
+        while (dp->count < MAX_FILES && fl_readdir(&dirstat, &dirent_u.ent) == 0) {
             if (dirent_u.ent.filename[0] == '.') continue;
-            strncpy(files[file_count].name, dirent_u.ent.filename, sizeof(files[file_count].name) - 1);
-            files[file_count].name[sizeof(files[file_count].name) - 1] = '\0';
-            size_t nlen = strlen(files[file_count].name);
-            while (nlen > 0 && files[file_count].name[nlen - 1] == ' ') {
-                files[file_count].name[--nlen] = '\0';
+            strncpy(dp->files[dp->count].name, dirent_u.ent.filename, sizeof(dp->files[dp->count].name) - 1);
+            dp->files[dp->count].name[sizeof(dp->files[dp->count].name) - 1] = '\0';
+            size_t nlen = strlen(dp->files[dp->count].name);
+            while (nlen > 0 && dp->files[dp->count].name[nlen - 1] == ' ') {
+                dp->files[dp->count].name[--nlen] = '\0';
             }
-            files[file_count].size       = dirent_u.ent.size;
-            files[file_count].cluster    = dirent_u.ent.cluster;
-            files[file_count].write_date = dirent_u.ent.write_date;
-            files[file_count].write_time = dirent_u.ent.write_time;
-//	    files[file_count].write_date = 0;
-//	    files[file_count].write_time = 0;
-            files[file_count].is_dir     = dirent_u.ent.is_dir;
-            file_count++;
+            dp->files[dp->count].size       = dirent_u.ent.size;
+            dp->files[dp->count].cluster    = dirent_u.ent.cluster;
+            dp->files[dp->count].write_date = dirent_u.ent.write_date;
+            dp->files[dp->count].write_time = dirent_u.ent.write_time;
+            dp->files[dp->count].is_dir     = dirent_u.ent.is_dir;
+            dp->count++;
         }
         fl_closedir(&dirstat);
     }
 }
 
-static void populate_file_info(const dir_entry_t *ent) {
+static void populate_file_info(const char *dir_path, const dir_entry_t *ent) {
     view_row_count = 0;
     if (!ent) {
         strcpy(view_lines[view_row_count++], "No item selected.");
@@ -335,7 +405,7 @@ static void populate_file_info(const dir_entry_t *ent) {
     snprintf(active_file, sizeof(active_file), "INFO: %s", ent->name);
 
     snprintf(view_lines[view_row_count++], 64, "Name: %s", ent->name);
-    snprintf(view_lines[view_row_count++], 64, "Path: %s", cur_dir);
+    snprintf(view_lines[view_row_count++], 64, "Path: %s", dir_path);
 
     if (ent->write_date != 0) {
         unsigned yr  = 1980U + ((ent->write_date >> 9) & 0x7FU);
@@ -346,6 +416,8 @@ static void populate_file_info(const dir_entry_t *ent) {
         unsigned sec = (ent->write_time & 0x1FU) * 2U;
         snprintf(view_lines[view_row_count++], 64, "Date: %04u-%02u-%02u  %02u:%02u:%02u",
                  yr, mo, dy, hr, min, sec);
+    } else {
+        strcpy(view_lines[view_row_count++], "Date: (No FAT timestamp)");
     }
 
     snprintf(view_lines[view_row_count++], 64, "Size: %lu bytes", (unsigned long)ent->size);
@@ -354,7 +426,7 @@ static void populate_file_info(const dir_entry_t *ent) {
 
     if (ent->is_dir) {
         strcpy(view_lines[view_row_count++], "Type: FAT Directory");
-        strcpy(view_lines[view_row_count++], "Act : Press Enter to open folder");
+        strcpy(view_lines[view_row_count++], "Act : Enter=Open  [D]=Delete");
         return;
     }
 
@@ -371,7 +443,7 @@ static void populate_file_info(const dir_entry_t *ent) {
         uint16_t h = (uint16_t)(((uint16_t)hdr[6] << 8) | hdr[7]);
         strcpy(view_lines[view_row_count++], "Type: Xosera Raw Image (XRAW)");
         snprintf(view_lines[view_row_count++], 64, "Geom: %ux%u, 8-bpp (256-col)", w, h);
-        strcpy(view_lines[view_row_count++], "Act : Enter = View Full-Screen");
+        strcpy(view_lines[view_row_count++], "Act : Enter=View Full-Screen");
     } else if (has_ext_ci(ent->name, "BIN")) {
         strcpy(view_lines[view_row_count++], "Type: rosco_m68k Executable");
         if (got >= 10 && hdr[4] == 0x43 && hdr[5] == 0xF9) {
@@ -379,7 +451,7 @@ static void populate_file_info(const dir_entry_t *ent) {
                                  ((uint32_t)hdr[8] << 8)  | (uint32_t)hdr[9];
             snprintf(view_lines[view_row_count++], 64, "Load: 0x%08lX (_init)", (unsigned long)load_addr);
         }
-        strcpy(view_lines[view_row_count++], "Act : Enter / [X] = Stage Binary");
+        strcpy(view_lines[view_row_count++], "Act : Enter/[X]=Run  [H]=Hex");
     } else {
         const char *kind = "Data / Text File";
         if (has_ext_ci(ent->name, "MD") || has_ext_ci(ent->name, "MMD")) kind = "Markdown Document";
@@ -401,7 +473,7 @@ static void populate_file_info(const dir_entry_t *ent) {
             }
         }
         snprintf(view_lines[view_row_count++], 64, "EOL : %s", eol);
-        strcpy(view_lines[view_row_count++], "Act : Enter = Text | [H] = Hex");
+        strcpy(view_lines[view_row_count++], "Act : Enter=Text  [H]=Hex");
     }
 
     if (got > 0) {
@@ -423,8 +495,8 @@ static void rebuild_view_lines(int pane_w) {
     if (text_w < 16) text_w = 16;
 
     if (view_len == 0) {
-        strcpy(view_lines[0], "Select a file and press Enter");
-        strcpy(view_lines[1], "or press [I] for File Info.");
+        strcpy(view_lines[0], "Press [V] for Dual-Dir mode,");
+        strcpy(view_lines[1], "or Enter on a file to view.");
         view_row_count = 2;
         return;
     }
@@ -455,11 +527,7 @@ static void open_file_preview(const char *full_path, const dir_entry_t *ent, int
     strncpy(active_file, full_path, sizeof(active_file) - 1);
     active_file[sizeof(active_file) - 1] = '\0';
 
-    FILE *f = fl_fopen(full_path, "r");
-    if (!f && full_path[0] == '/') {
-        f = fl_fopen(full_path + 1, "rb");
-    }
-
+    FILE *f = open_sd_file(full_path, "rb");
     if (f) {
         view_len = (uint32_t)fl_fread(view_buf, 1, VIEW_BUF_SIZE, f);
         fl_fclose(f);
@@ -480,16 +548,13 @@ static void open_file_preview(const char *full_path, const dir_entry_t *ent, int
         return;
     }
 
-    if (view_mode == VIEW_INFO) {
+    if (view_mode == VIEW_DIR || view_mode == VIEW_INFO) {
         view_mode = VIEW_TXT;
     }
     rebuild_view_lines(right_w);
 }
 
-static void file_row_cb(int index, char *out_buf, int max_len, uint8_t *out_attr, void *user) {
-    (void)user;
-    if (index < 0 || index >= file_count) return;
-    const dir_entry_t *e = &files[index];
+static void render_dir_entry(const dir_entry_t *e, char *out_buf, int max_len, uint8_t *out_attr) {
     if (e->is_dir) {
         *out_attr = XTUI_ATTR(XTUI_COL_LTCYAN, XTUI_COL_BLACK);
         snprintf(out_buf, (size_t)max_len + 1, "[%s]", e->name);
@@ -502,8 +567,20 @@ static void file_row_cb(int index, char *out_buf, int max_len, uint8_t *out_attr
     }
 }
 
-static void view_row_cb(int index, char *out_buf, int max_len, uint8_t *out_attr, void *user) {
+static void left_row_cb(int index, char *out_buf, int max_len, uint8_t *out_attr, void *user) {
     (void)user;
+    if (index < 0 || index >= left_pane.count) return;
+    render_dir_entry(&left_pane.files[index], out_buf, max_len, out_attr);
+}
+
+static void right_row_cb(int index, char *out_buf, int max_len, uint8_t *out_attr, void *user) {
+    (void)user;
+    if (view_mode == VIEW_DIR) {
+        if (index < 0 || index >= right_pane.count) return;
+        render_dir_entry(&right_pane.files[index], out_buf, max_len, out_attr);
+        return;
+    }
+
     if (index < 0 || index >= view_row_count) return;
 
     if (view_mode == VIEW_HEX && view_len > 0) {
@@ -529,6 +606,23 @@ static void view_row_cb(int index, char *out_buf, int max_len, uint8_t *out_attr
     snprintf(out_buf, (size_t)max_len + 1, "%s", view_lines[index]);
 }
 
+static void navigate_dir(dir_pane_t *dp, xtui_list_t *lst, const char *subdir) {
+    if (strcmp(subdir, "..") == 0) {
+        char *slash = strrchr(dp->path, '/');
+        if (slash && slash != dp->path) *slash = '\0';
+        else strcpy(dp->path, "/");
+    } else {
+        if (strcmp(dp->path, "/") != 0) {
+            strncat(dp->path, "/", sizeof(dp->path) - strlen(dp->path) - 1);
+        }
+        strncat(dp->path, subdir, sizeof(dp->path) - strlen(dp->path) - 1);
+    }
+    load_dir_pane(dp);
+    lst->item_count = dp->count;
+    lst->top_index  = 0;
+    lst->sel_index  = 0;
+}
+
 void kmain(void) {
     xtui_init();
 
@@ -540,50 +634,53 @@ void kmain(void) {
 
     xtui_list_t left_list = {
         .x = 0, .y = 1, .w = left_w, .h = pane_h,
-        .title = cur_dir, .item_count = 0,
+        .title = left_pane.path, .item_count = 0,
         .top_index = 0, .sel_index = 0, .focused = true,
         .border_attr = XTUI_ATTR(XTUI_COL_CYAN, XTUI_COL_BLACK),
         .focus_attr  = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLACK),
         .item_attr   = XTUI_ATTR(XTUI_COL_SILVER, XTUI_COL_BLACK),
         .sel_attr    = XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN),
-        .get_row     = file_row_cb, .user = NULL
+        .get_row     = left_row_cb, .user = NULL
     };
 
     xtui_list_t right_list = {
         .x = left_w, .y = 1, .w = rght_w, .h = pane_h,
-        .title = active_file, .item_count = view_row_count,
+        .title = right_pane.path, .item_count = 0,
         .top_index = 0, .sel_index = 0, .focused = false,
         .border_attr = XTUI_ATTR(XTUI_COL_CYAN, XTUI_COL_BLACK),
         .focus_attr  = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLACK),
-        .item_attr   = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLACK),
+        .item_attr   = XTUI_ATTR(XTUI_COL_SILVER, XTUI_COL_BLACK),
         .sel_attr    = XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_GREEN),
-        .get_row     = view_row_cb, .user = NULL
+        .get_row     = right_row_cb, .user = NULL
     };
 
-    xtui_fill_rect(0, 0, cols, 1, ' ', XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
-    xtui_puts(1, 0, "ROSCO COMMANDER  [TAB]Pane [X]Run [H]Hex [I]Info [1/2]Drv [Q]Quit",
-              XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
-    xtui_list_draw(&left_list);
-    xtui_list_draw(&right_list);
-    xtui_refresh();
-
-    load_sd_dir(cur_dir);
-    left_list.item_count = file_count;
-    rebuild_view_lines(rght_w);
-    right_list.item_count = view_row_count;
+    load_dir_pane(&left_pane);
+    load_dir_pane(&right_pane);
+    left_list.item_count  = left_pane.count;
+    right_list.item_count = right_pane.count;
 
     while (true) {
-        const char *mode_tag = (view_mode == VIEW_HEX)  ? "HEX" :
+        bool right_is_dir = (view_mode == VIEW_DIR);
+        right_list.title = right_is_dir ? right_pane.path : active_file;
+
+        const char *mode_tag = (view_mode == VIEW_DIR)  ? "DIR" :
+                               (view_mode == VIEW_HEX)  ? "HEX" :
                                (view_mode == VIEW_INFO) ? "INF" : "TXT";
 
         xtui_fill_rect(0, 0, cols, 1, ' ', XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
-        xtui_puts(1, 0, "ROSCO COMMANDER  [TAB]Pane [X]Run [H]Hex [I]Info [1/2]Drv [Q]Quit",
-                  XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
+        xtui_puts_clipped(1, 0, cols - 2,
+                          "[C]opy [M]ove [D]el [R]en [K]Dir [N]ew [V]iew [H]ex [I]nfo [Q]uit",
+                          XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
 
         xtui_fill_rect(0, rows - 1, cols, 1, ' ', XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE));
-        char status[110];
-        snprintf(status, sizeof(status), "Dir:%s (%d) | View:%s [%s] | Arrows/Mouse:Nav  Enter:Open",
-                 cur_dir, file_count, active_file, mode_tag);
+        char status[112];
+        if (right_is_dir) {
+            snprintf(status, sizeof(status), "L:%s (%d) | R:%s (%d) [DIR] | TAB:Pane  Enter:Open  [X]:Run",
+                     left_pane.path, left_pane.count, right_pane.path, right_pane.count);
+        } else {
+            snprintf(status, sizeof(status), "L:%s (%d) | View:%s [%s] | [V]:Dual-Dir  [H]:Hex  [I]:Info",
+                     left_pane.path, left_pane.count, active_file, mode_tag);
+        }
         xtui_puts_clipped(1, rows - 1, cols - 2, status, XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE));
 
         xtui_list_draw(&left_list);
@@ -594,112 +691,259 @@ void kmain(void) {
         while (!xtui_poll_event(&ev)) {
             mcBusywait(2000);
         }
-
-        int prev_sel = left_list.sel_index;
+        if (ev.type == EV_MOUSE_MOVE) {
+            xtui_refresh();
+            continue;
+        }
+	
+        bool act_on_right   = (right_list.focused && right_is_dir);
+        dir_pane_t  *src_dp = act_on_right ? &right_pane : &left_pane;
+        dir_pane_t  *dst_dp = act_on_right ? &left_pane  : &right_pane;
+        xtui_list_t *src_ls = act_on_right ? &right_list : &left_list;
+        xtui_list_t *dst_ls = act_on_right ? &left_list  : &right_list;
+        int prev_sel        = src_ls->sel_index;
 
         if (ev.type == EV_KEY_ESC || (ev.type == EV_KEY_CHAR && (ev.ch == 'q' || ev.ch == 'Q'))) {
             break;
         } else if (ev.type == EV_KEY_TAB) {
             left_list.focused  = !left_list.focused;
             right_list.focused = !right_list.focused;
-    } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'h' || ev.ch == 'H')) {
-        if (view_mode == VIEW_HEX) {
-            view_mode = VIEW_TXT;
-            rebuild_view_lines(rght_w);
-        } else {
-            view_mode = VIEW_HEX;
-            if (left_list.focused && left_list.sel_index < file_count &&
-                !files[left_list.sel_index].is_dir) {
-                const dir_entry_t *sel = &files[left_list.sel_index];
-                char path[160];
-                if (strcmp(cur_dir, "/") == 0) snprintf(path, sizeof(path), "/%s", sel->name);
-                else                           snprintf(path, sizeof(path), "%s/%s", cur_dir, sel->name);
-                open_file_preview(path, sel, rght_w);
-            } else {
-                rebuild_view_lines(rght_w);
-            }
-        }
-        right_list.item_count = view_row_count;
-        right_list.top_index  = 0;
-        right_list.sel_index  = 0;
-        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'i' || ev.ch == 'I')) {
-            if (view_mode == VIEW_INFO) {
-                view_mode = VIEW_TXT;
-                rebuild_view_lines(rght_w);
-            } else {
-                view_mode = VIEW_INFO;
-                populate_file_info((left_list.sel_index < file_count) ? &files[left_list.sel_index] : NULL);
-            }
-            right_list.item_count = view_row_count;
-            right_list.top_index  = 0;
-            right_list.sel_index  = 0;
         } else if (ev.type == EV_MOUSE_CLICK) {
             if (ev.col < left_w) {
                 left_list.focused = true; right_list.focused = false;
             } else {
                 left_list.focused = false; right_list.focused = true;
             }
-    } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'x' || ev.ch == 'X')) {
-        if (left_list.focused && left_list.sel_index < file_count && !files[left_list.sel_index].is_dir) {
-            const dir_entry_t *sel = &files[left_list.sel_index];
-            if (!has_ext_ci(sel->name, "BIN")) {
-                xtui_message_box("Run Binary", "Not a .BIN executable:", sel->name);
-            } else {
-                char path[160];
-                if (strcmp(cur_dir, "/") == 0) snprintf(path, sizeof(path), "/%s", sel->name);
-                else                           snprintf(path, sizeof(path), "%s/%s", cur_dir, sel->name);
-                run_sd_binary(path, sel);
-                load_sd_dir(cur_dir);
-                left_list.item_count = file_count;
-            }
-        }
-        } else if (ev.type == EV_KEY_CHAR && (ev.ch == '1' || ev.ch == '2')) {
-            strcpy(cur_dir, "/");
-            load_sd_dir(cur_dir);
-            left_list.item_count = file_count;
-            left_list.top_index  = 0;
-            left_list.sel_index  = 0;
-            if (view_mode == VIEW_INFO) {
-                populate_file_info((file_count > 0) ? &files[0] : NULL);
+        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'v' || ev.ch == 'V')) {
+            if (view_mode == VIEW_DIR) {
+                view_mode = VIEW_TXT;
+                rebuild_view_lines(rght_w);
                 right_list.item_count = view_row_count;
+                right_list.top_index  = 0;
+                right_list.sel_index  = 0;
+            } else {
+                view_mode = VIEW_DIR;
+                load_dir_pane(&right_pane);
+                right_list.item_count = right_pane.count;
+                right_list.top_index  = 0;
+                right_list.sel_index  = 0;
+            }
+        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'h' || ev.ch == 'H')) {
+            if (view_mode == VIEW_HEX) {
+                view_mode = VIEW_TXT;
+                rebuild_view_lines(rght_w);
+            } else {
+                view_mode = VIEW_HEX;
+                if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
+                    const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
+                    char path[160];
+                    build_child_path(path, sizeof(path), src_dp->path, sel->name);
+                    open_file_preview(path, sel, rght_w);
+                } else {
+                    rebuild_view_lines(rght_w);
+                }
+            }
+            right_list.item_count = view_row_count;
+            right_list.top_index  = 0;
+            right_list.sel_index  = 0;
+        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'i' || ev.ch == 'I')) {
+            if (view_mode == VIEW_INFO) {
+                view_mode = VIEW_DIR;
+                load_dir_pane(&right_pane);
+                right_list.item_count = right_pane.count;
+            } else {
+                view_mode = VIEW_INFO;
+                populate_file_info(src_dp->path, (src_ls->sel_index < src_dp->count) ? &src_dp->files[src_ls->sel_index] : NULL);
+                right_list.item_count = view_row_count;
+            }
+            right_list.top_index = 0;
+            right_list.sel_index = 0;
+        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'c' || ev.ch == 'C' || ev.ch == 'm' || ev.ch == 'M')) {
+            bool is_move = (ev.ch == 'm' || ev.ch == 'M');
+            if (view_mode != VIEW_DIR) {
+                xtui_message_box(is_move ? "Move File" : "Copy File", "Press [V] first to open", "destination folder on right.");
+            } else if (strcmp(src_dp->path, dst_dp->path) == 0) {
+                xtui_message_box(is_move ? "Move File" : "Copy File", "Source and destination", "directories are the same!");
+            } else if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
+                const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
+                char src_path[160], dst_path[160];
+                build_child_path(src_path, sizeof(src_path), src_dp->path, sel->name);
+                build_child_path(dst_path, sizeof(dst_path), dst_dp->path, sel->name);
+
+                bool ok_go = true;
+                if (sd_file_exists(dst_path)) {
+                    ok_go = xtui_confirm_box("Overwrite File?", "Destination already exists:", dst_path);
+                }
+                if (ok_go) {
+                    uint32_t written = 0;
+                    if (copy_sd_file(src_path, sel, dst_path, &written)) {
+                        if (is_move) {
+                            if (written == sel->size) {
+                                int rc = fl_remove(src_path);
+                                if (rc != 0 && src_path[0] == '/') {
+                                    rc = fl_remove(src_path + 1);
+                                }
+                                if (rc != 0) {
+                                    xtui_message_box("Move Warning", "Copied, but could not remove:", src_path);
+                                }
+                            } else {
+                                xtui_message_box("Move Warning", "Size mismatch; kept source:", src_path);
+                            }
+                        }
+                        load_dir_pane(&left_pane);
+                        load_dir_pane(&right_pane);
+                        left_list.item_count  = left_pane.count;
+                        right_list.item_count = right_pane.count;
+                    } else {
+                        xtui_message_box(is_move ? "Move Error" : "Copy Error", "Failed writing:", dst_path);
+                    }
+                }
+            }
+        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'd' || ev.ch == 'D')) {
+            if (src_ls->sel_index < src_dp->count) {
+                const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
+                if (strcmp(sel->name, "..") != 0) {
+                    char target[160];
+                    build_child_path(target, sizeof(target), src_dp->path, sel->name);
+                    if (xtui_confirm_box("Confirm Delete", "Permanently delete item?", target)) {
+                        int rc = fl_remove(target);
+                        if (rc != 0 && target[0] == '/') rc = fl_remove(target + 1);
+                        if (rc == 0) {
+                            load_dir_pane(src_dp);
+                            src_ls->item_count = src_dp->count;
+                            if (view_mode == VIEW_DIR && strcmp(src_dp->path, dst_dp->path) == 0) {
+                                load_dir_pane(dst_dp);
+                                dst_ls->item_count = dst_dp->count;
+                            }
+                        } else {
+                            xtui_message_box("Delete Error", "Cannot delete (non-empty dir?):", target);
+                        }
+                    }
+                }
+            }
+        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'r' || ev.ch == 'R')) {
+            if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
+                const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
+                char new_name[64];
+                strncpy(new_name, sel->name, sizeof(new_name) - 1);
+                new_name[sizeof(new_name) - 1] = '\0';
+
+                if (xtui_input_box("Rename File", "Enter new filename:", new_name, sizeof(new_name)) &&
+                    strcmp(new_name, sel->name) != 0) {
+                    char old_path[160], new_path[160];
+                    build_child_path(old_path, sizeof(old_path), src_dp->path, sel->name);
+                    build_child_path(new_path, sizeof(new_path), src_dp->path, new_name);
+                    if (sd_file_exists(new_path)) {
+                        xtui_message_box("Rename Error", "Target already exists:", new_path);
+                    } else {
+                        uint32_t written = 0;
+                        if (copy_sd_file(old_path, sel, new_path, &written) && written == sel->size) {
+                            fl_remove(old_path[0] == '/' ? old_path + 1 : old_path);
+                            load_dir_pane(src_dp);
+                            src_ls->item_count = src_dp->count;
+                            if (view_mode == VIEW_DIR && strcmp(src_dp->path, dst_dp->path) == 0) {
+                                load_dir_pane(dst_dp);
+                                dst_ls->item_count = dst_dp->count;
+                            }
+                        } else {
+                            xtui_message_box("Rename Error", "Failed renaming to:", new_path);
+                        }
+                    }
+                }
+            }
+        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'k' || ev.ch == 'K')) {
+            char dir_name[64] = "";
+            if (xtui_input_box("Create Directory", "New folder name:", dir_name, sizeof(dir_name))) {
+                char new_dir[160];
+                build_child_path(new_dir, sizeof(new_dir), src_dp->path, dir_name);
+                if (fl_createdirectory(new_dir) || (new_dir[0] == '/' && fl_createdirectory(new_dir + 1))) {
+                    load_dir_pane(src_dp);
+                    src_ls->item_count = src_dp->count;
+                    if (view_mode == VIEW_DIR && strcmp(src_dp->path, dst_dp->path) == 0) {
+                        load_dir_pane(dst_dp);
+                        dst_ls->item_count = dst_dp->count;
+                    }
+                } else {
+                    xtui_message_box("MkDir Error", "Could not create folder:", new_dir);
+                }
+            }
+        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'n' || ev.ch == 'N')) {
+            char file_name[64] = "";
+            if (xtui_input_box("Create Empty File", "New filename:", file_name, sizeof(file_name))) {
+                char new_file[160];
+                build_child_path(new_file, sizeof(new_file), src_dp->path, file_name);
+                if (sd_file_exists(new_file)) {
+                    xtui_message_box("New File Error", "File already exists:", new_file);
+                } else {
+                    FILE *fn = open_sd_file(new_file, "wb");
+                    if (fn) {
+                        fl_fclose(fn);
+                        load_dir_pane(src_dp);
+                        src_ls->item_count = src_dp->count;
+                        if (view_mode == VIEW_DIR && strcmp(src_dp->path, dst_dp->path) == 0) {
+                            load_dir_pane(dst_dp);
+                            dst_ls->item_count = dst_dp->count;
+                        }
+                    } else {
+                        xtui_message_box("New File Error", "Could not create file:", new_file);
+                    }
+                }
+            }
+        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'x' || ev.ch == 'X')) {
+            if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
+                const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
+                if (!has_ext_ci(sel->name, "BIN")) {
+                    xtui_message_box("Run Binary", "Not a .BIN executable:", sel->name);
+                } else {
+                    char path[160];
+                    build_child_path(path, sizeof(path), src_dp->path, sel->name);
+                    run_sd_binary(path, sel);
+                    load_dir_pane(&left_pane);
+                    load_dir_pane(&right_pane);
+                    left_list.item_count = left_pane.count;
+                    if (view_mode == VIEW_DIR) right_list.item_count = right_pane.count;
+                }
             }
         }
 
         bool activated = false;
-        if (left_list.focused) {
-            xtui_list_handle_event(&left_list, &ev, &activated);
-            if (view_mode == VIEW_INFO && left_list.sel_index != prev_sel && left_list.sel_index < file_count) {
-                populate_file_info(&files[left_list.sel_index]);
-                right_list.item_count = view_row_count;
-                right_list.top_index  = 0;
-                right_list.sel_index  = 0;
-            }
-            if (activated && left_list.sel_index < file_count) {
-                const dir_entry_t *sel = &files[left_list.sel_index];
+        xtui_list_t *active_ls = left_list.focused ? &left_list : &right_list;
+        xtui_list_handle_event(active_ls, &ev, &activated);
+
+        if (view_mode == VIEW_INFO && left_list.focused && left_list.sel_index != prev_sel &&
+            left_list.sel_index < left_pane.count) {
+            populate_file_info(left_pane.path, &left_pane.files[left_list.sel_index]);
+            right_list.item_count = view_row_count;
+            right_list.top_index  = 0;
+            right_list.sel_index  = 0;
+        }
+
+        if (activated && (left_list.focused || view_mode == VIEW_DIR)) {
+            dir_pane_t  *dp  = left_list.focused ? &left_pane  : &right_pane;
+            xtui_list_t *lst = left_list.focused ? &left_list  : &right_list;
+            if (lst->sel_index < dp->count) {
+                const dir_entry_t *sel = &dp->files[lst->sel_index];
                 if (sel->is_dir) {
-                    if (strcmp(sel->name, "..") == 0) {
-                        char *slash = strrchr(cur_dir, '/');
-                        if (slash && slash != cur_dir) *slash = '\0';
-                        else strcpy(cur_dir, "/");
-                    } else {
-                        if (strcmp(cur_dir, "/") != 0) strncat(cur_dir, "/", sizeof(cur_dir) - strlen(cur_dir) - 1);
-                        strncat(cur_dir, sel->name, sizeof(cur_dir) - strlen(cur_dir) - 1);
-                    }
-                    load_sd_dir(cur_dir);
-                    left_list.item_count = file_count;
-                    left_list.top_index  = 0;
-                    left_list.sel_index  = 0;
-                    if (view_mode == VIEW_INFO) {
-                        populate_file_info((file_count > 0) ? &files[0] : NULL);
+                    navigate_dir(dp, lst, sel->name);
+                    if (view_mode == VIEW_INFO && left_list.focused && dp->count > 0) {
+                        populate_file_info(dp->path, &dp->files[0]);
                         right_list.item_count = view_row_count;
                     }
                 } else {
                     char path[160];
-                    if (strcmp(cur_dir, "/") == 0) snprintf(path, sizeof(path), "/%s", sel->name);
-                    else                           snprintf(path, sizeof(path), "%s/%s", cur_dir, sel->name);
+                    build_child_path(path, sizeof(path), dp->path, sel->name);
 
-                    if (has_ext_ci(sel->name, "BIN")) {
+                    if (view_mode == VIEW_HEX) {
+                        open_file_preview(path, sel, rght_w);
+                        right_list.item_count = view_row_count;
+                        right_list.top_index  = 0;
+                        right_list.sel_index  = 0;
+                    } else if (has_ext_ci(sel->name, "BIN")) {
                         run_sd_binary(path, sel);
+                        load_dir_pane(&left_pane);
+                        load_dir_pane(&right_pane);
+                        left_list.item_count = left_pane.count;
+                        if (view_mode == VIEW_DIR) right_list.item_count = right_pane.count;
                     } else if (has_ext_ci(sel->name, "XRA")) {
                         view_xra_fullscreen(path);
                     } else {
@@ -710,8 +954,6 @@ void kmain(void) {
                     }
                 }
             }
-        } else {
-            xtui_list_handle_event(&right_list, &ev, &activated);
         }
     }
 

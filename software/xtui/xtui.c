@@ -23,7 +23,6 @@ static uint8_t prev_mx     = 40;
 static uint8_t prev_my     = 15;
 static uint8_t prev_btn    = 0;
 static bool    init_was_60 = false;
-static bool    glyphs_live = false;
 
 static void out_str(const char *s) {
     mcPrint((char *)s);
@@ -89,8 +88,10 @@ static const uint8_t glyphs_8x8[NUM_BOX_GLYPHS][8] = {
 
 static uint16_t saved_tile_words[NUM_BOX_GLYPHS][8];
 
+static bool glyphs_saved = false;
+
 static void install_box_glyphs(bool mode_60) {
-    if (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR == 0 || glyphs_live) return;
+    if (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR == 0) return;
     xv_prep();
 
     uint16_t base_addr   = mode_60 ? (uint16_t)(XR_TILE_ADDR + 0x0800U) : (uint16_t)XR_TILE_ADDR;
@@ -98,9 +99,11 @@ static void install_box_glyphs(bool mode_60) {
 
     for (uint16_t g = 0; g < NUM_BOX_GLYPHS; g++) {
         uint16_t addr = (uint16_t)(base_addr + ((0xF0U + g) * words_glyph));
-        xmem_getw_next_addr(addr);
-        for (uint16_t w = 0; w < words_glyph; w++) {
-            saved_tile_words[g][w] = xmem_getw_next();
+        if (!glyphs_saved) {
+            xmem_getw_next_addr(addr);
+            for (uint16_t w = 0; w < words_glyph; w++) {
+                saved_tile_words[g][w] = xmem_getw_next();
+            }
         }
         xmem_setw_next_addr(addr);
         for (uint16_t w = 0; w < words_glyph; w++) {
@@ -109,11 +112,11 @@ static void install_box_glyphs(bool mode_60) {
             xmem_setw_next((uint16_t)(((uint16_t)hi << 8) | (uint16_t)lo));
         }
     }
-    glyphs_live = true;
+    glyphs_saved = true;
 }
 
 static void restore_box_glyphs(void) {
-    if (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR == 0 || !glyphs_live) return;
+    if (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR == 0 || !glyphs_saved) return;
     xv_prep();
 
     uint16_t base_addr   = init_was_60 ? (uint16_t)(XR_TILE_ADDR + 0x0800U) : (uint16_t)XR_TILE_ADDR;
@@ -126,7 +129,6 @@ static void restore_box_glyphs(void) {
             xmem_setw_next(saved_tile_words[g][w]);
         }
     }
-    glyphs_live = false;
 }
 
 void xtui_init(void) {
@@ -328,6 +330,68 @@ void xtui_message_box(const char *title, const char *line1, const char *line2) {
     xtui_event_t ev;
     while (true) {
         if (xtui_poll_event(&ev) && (ev.type == EV_KEY_ENTER || ev.type == EV_KEY_ESC || ev.type == EV_MOUSE_CLICK)) break;
+    }
+}
+
+bool xtui_confirm_box(const char *title, const char *line1, const char *line2) {
+    int w = 48, h = 7;
+    int x = ((int)scr_cols - w) / 2;
+    int y = ((int)scr_rows - h) / 2;
+    uint8_t attr = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_RED);
+    xtui_fill_rect(x, y, w, h, ' ', attr);
+    xtui_draw_box(x, y, w, h, true, title, attr);
+    if (line1) xtui_puts_clipped(x + 2, y + 2, w - 4, line1, attr);
+    if (line2) xtui_puts_clipped(x + 2, y + 3, w - 4, line2, attr);
+    int yes_x = x + (w / 2) - 10;
+    int no_x  = x + (w / 2) + 3;
+    xtui_puts(yes_x, y + 5, "[ Yes ]", XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
+    xtui_puts(no_x,  y + 5, "[ No ]",  XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_SILVER));
+    xtui_refresh();
+
+    xtui_event_t ev;
+    while (true) {
+        if (!xtui_poll_event(&ev)) continue;
+        if (ev.type == EV_KEY_ENTER || (ev.type == EV_KEY_CHAR && (ev.ch == 'y' || ev.ch == 'Y'))) return true;
+        if (ev.type == EV_KEY_ESC   || (ev.type == EV_KEY_CHAR && (ev.ch == 'n' || ev.ch == 'N'))) return false;
+        if (ev.type == EV_MOUSE_CLICK && ev.row == (uint8_t)(y + 5)) {
+            if (ev.col >= (uint8_t)yes_x && ev.col < (uint8_t)(yes_x + 7)) return true;
+            if (ev.col >= (uint8_t)no_x  && ev.col < (uint8_t)(no_x + 6))  return false;
+        }
+        if (ev.type == EV_MOUSE_MOVE) xtui_refresh();
+    }
+}
+
+bool xtui_input_box(const char *title, const char *prompt, char *buf, int max_len) {
+    int w = 48, h = 7;
+    int x = ((int)scr_cols - w) / 2;
+    int y = ((int)scr_rows - h) / 2;
+    uint8_t attr   = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE);
+    uint8_t field  = XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN);
+    int len = (int)strlen(buf);
+    int field_w = w - 4;
+
+    xtui_event_t ev;
+    while (true) {
+        xtui_fill_rect(x, y, w, h, ' ', attr);
+        xtui_draw_box(x, y, w, h, true, title, attr);
+        if (prompt) xtui_puts_clipped(x + 2, y + 2, w - 4, prompt, attr);
+        xtui_puts_clipped(x + 2, y + 3, field_w, buf, field);
+        if (len < field_w) xtui_putc(x + 2 + len, y + 3, '_', field);
+        xtui_puts(x + 2, y + 5, "[Enter] OK   [Esc] Cancel", attr);
+        xtui_refresh();
+
+        while (!xtui_poll_event(&ev)) { }
+        if (ev.type == EV_KEY_ENTER) return (len > 0);
+        if (ev.type == EV_KEY_ESC)   return false;
+        if (ev.type == EV_KEY_CHAR) {
+            uint8_t ch = (uint8_t)ev.ch;
+            if ((ch == 0x08 || ch == 0x7F) && len > 0) {
+                buf[--len] = '\0';
+            } else if (ch >= 32 && ch < 127 && ch != '/' && ch != '\\' && len + 1 < max_len) {
+                buf[len++] = (char)ch;
+                buf[len]   = '\0';
+            }
+        }
     }
 }
 

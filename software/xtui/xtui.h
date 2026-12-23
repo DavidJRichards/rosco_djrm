@@ -94,9 +94,12 @@ void xtui_draw_hline(int x, int y, int w, bool double_line, uint8_t attr);
 void xtui_list_draw(xtui_list_t *lst);
 bool xtui_list_handle_event(xtui_list_t *lst, const xtui_event_t *ev, bool *activated);
 void xtui_message_box(const char *title, const char *line1, const char *line2);
+bool xtui_confirm_box(const char *title, const char *line1, const char *line2);
+bool xtui_input_box(const char *title, const char *prompt, char *buf, int max_len);
 
 /* Dirty-Span Flush & Input Polling */
 void xtui_refresh(void);
 bool xtui_poll_event(xtui_event_t *ev);
+
 
 #endif
