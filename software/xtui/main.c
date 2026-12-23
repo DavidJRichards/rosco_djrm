@@ -7,6 +7,7 @@
 #include <sdfat.h>
 #include "xosera_m68k_api.h"
 #include "xtui.h"
+#include "xtui_edit.h"
 
 #define MAX_FILES     256
 #define VIEW_BUF_SIZE 16384
@@ -529,8 +530,10 @@ static void open_file_preview(const char *full_path, const dir_entry_t *ent, int
 
     FILE *f = open_sd_file(full_path, "rb");
     if (f) {
-        view_len = (uint32_t)fl_fread(view_buf, 1, VIEW_BUF_SIZE, f);
+        int n = fl_fread(view_buf, 1, VIEW_BUF_SIZE, f);
+        view_len = (n > 0) ? (uint32_t)n : 0U;
         fl_fclose(f);
+//    }
     } else if (ent && ent->size > 0) {
         view_len = read_by_cluster(ent->cluster, ent->size, view_buf, VIEW_BUF_SIZE);
     } else {
@@ -668,9 +671,9 @@ void kmain(void) {
                                (view_mode == VIEW_INFO) ? "INF" : "TXT";
 
         xtui_fill_rect(0, 0, cols, 1, ' ', XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
-        xtui_puts_clipped(1, 0, cols - 2,
-                          "[C]opy [M]ove [D]el [R]en [K]Dir [N]ew [V]iew [H]ex [I]nfo [Q]uit",
-                          XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
+	xtui_puts_clipped(1, 0, cols - 2,
+	                  "[C]opy [M]ove [D]el [R]en [K]Dir [N]ew [E]dit [V]iew [H]ex [I]nfo [Q]uit",
+	                  XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
 
         xtui_fill_rect(0, rows - 1, cols, 1, ' ', XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE));
         char status[112];
@@ -799,13 +802,16 @@ void kmain(void) {
                     }
                 }
             }
-        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'd' || ev.ch == 'D')) {
-            if (src_ls->sel_index < src_dp->count) {
-                const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
-                if (strcmp(sel->name, "..") != 0) {
+    } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'd' || ev.ch == 'D')) {
+        if (src_ls->sel_index < src_dp->count) {
+            const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
+            if (strcmp(sel->name, "..") != 0) {
+                if (sel->is_dir) {
+                    xtui_message_box("Delete Folder", "Directory removal is not", "supported by libsdfat.");
+                } else {
                     char target[160];
                     build_child_path(target, sizeof(target), src_dp->path, sel->name);
-                    if (xtui_confirm_box("Confirm Delete", "Permanently delete item?", target)) {
+                    if (xtui_confirm_box("Confirm Delete", "Permanently delete file?", target)) {
                         int rc = fl_remove(target);
                         if (rc != 0 && target[0] == '/') rc = fl_remove(target + 1);
                         if (rc == 0) {
@@ -816,11 +822,12 @@ void kmain(void) {
                                 dst_ls->item_count = dst_dp->count;
                             }
                         } else {
-                            xtui_message_box("Delete Error", "Cannot delete (non-empty dir?):", target);
+                            xtui_message_box("Delete Error", "Failed to delete file:", target);
                         }
                     }
                 }
             }
+        }
         } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'r' || ev.ch == 'R')) {
             if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
                 const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
@@ -879,6 +886,12 @@ void kmain(void) {
                     if (fn) {
                         fl_fclose(fn);
                         load_dir_pane(src_dp);
+			for (int idx = 0; idx < src_dp->count; idx++) {
+			    if (strcmp(src_dp->files[idx].name, file_name) == 0) {
+			        src_ls->sel_index = idx;
+			        break;
+			    }
+			}
                         src_ls->item_count = src_dp->count;
                         if (view_mode == VIEW_DIR && strcmp(src_dp->path, dst_dp->path) == 0) {
                             load_dir_pane(dst_dp);
@@ -889,6 +902,26 @@ void kmain(void) {
                     }
                 }
             }
+    } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'e' || ev.ch == 'E')) {
+        if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
+            const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
+            if (has_ext_ci(sel->name, "BIN") || has_ext_ci(sel->name, "XRA")) {
+                xtui_message_box("Edit File", "Binary/image file cannot be", "opened in text editor.");
+            } else {
+                char path[160];
+                build_child_path(path, sizeof(path), src_dp->path, sel->name);
+                if (xtui_edit_file(path, sel->size, sel->cluster, read_by_cluster)) {
+                    load_dir_pane(&left_pane);
+                    load_dir_pane(&right_pane);
+                    left_list.item_count  = left_pane.count;
+                    right_list.item_count = right_pane.count;
+                }
+                if (view_mode != VIEW_DIR) {
+                    open_file_preview(path, sel, rght_w);
+                    right_list.item_count = view_row_count;
+                }
+            }
+        }
         } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'x' || ev.ch == 'X')) {
             if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
                 const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];

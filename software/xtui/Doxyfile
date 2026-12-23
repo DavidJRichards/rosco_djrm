@@ -6,7 +6,8 @@ PROJECT_NAME           = "xtui — Zero-Allocation Text UI & File Commander"
 PROJECT_BRIEF          = "Bare-metal TUI framework, dual-pane SD file browser, and text/hex viewer for rosco_m68k & Xosera"
 OUTPUT_DIRECTORY       = docs/doxygen
 
-INPUT                  = README.md xtui.h xtui.c main.c
+INPUT = README.md xtui.h xtui.c xtui_edit.h xtui_edit.c main.c
+
 USE_MDFILE_AS_MAINPAGE = README.md
 FILE_PATTERNS          = *.c *.h *.md
 RECURSIVE              = NO
