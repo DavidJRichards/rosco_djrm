@@ -12,8 +12,8 @@ static volatile ikbd_tsr_state_t *find_ikbd_tsr(void) {
         return 0;
     }
 
-    /* tsr_state_area sits at the end of the ~720-byte blob after tsr_efp_recvchar */
-    for (uint32_t addr = entry; addr < entry + 0x400UL; addr += 2) {
+    /* tsr_state_area sits at the end of the resident TSR blob after tsr_efp_recvchar */
+    for (uint32_t addr = entry; addr < entry + 0x800UL; addr += 2) {
         if (*(volatile uint32_t *)addr == TSR_MAGIC_LONG) {
             return (volatile ikbd_tsr_state_t *)addr;
         }

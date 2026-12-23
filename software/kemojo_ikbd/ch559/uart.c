@@ -1,0 +1,253 @@
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "CH559.h"
+#include "util.h"
+#include "uart.h"
+
+uint8_t __xdata uartRxBuff[64];
+uint8_t __xdata rxPos = 0;
+
+/* Previous USB HID keyboard state for make/break diffing */
+static uint8_t __xdata prev_mods = 0;
+static uint8_t __xdata prev_keys[6] = { 0, 0, 0, 0, 0, 0 };
+
+/* Mouse delta accumulator for smooth ~60Hz IKBD reporting */
+static int16_t  __xdata mouse_acc_x   = 0;
+static int16_t  __xdata mouse_acc_y   = 0;
+static uint8_t  __xdata prev_usb_btns = 0;
+static uint16_t __xdata mouse_ticks   = 0;
+
+/* USB HID Usage ID (0x00..0x52) -> Atari ST / kemojo_ikbd Scancode */
+static const uint8_t __code hid_to_st[0x53] = {
+    0x00, 0x00, 0x00, 0x00,
+    0x1E, /* 0x04: A */
+    0x30, /* 0x05: B */
+    0x2E, /* 0x06: C */
+    0x20, /* 0x07: D */
+    0x12, /* 0x08: E */
+    0x21, /* 0x09: F */
+    0x22, /* 0x0A: G */
+    0x23, /* 0x0B: H */
+    0x17, /* 0x0C: I */
+    0x24, /* 0x0D: J */
+    0x25, /* 0x0E: K */
+    0x26, /* 0x0F: L */
+    0x32, /* 0x10: M */
+    0x31, /* 0x11: N */
+    0x18, /* 0x12: O */
+    0x19, /* 0x13: P */
+    0x10, /* 0x14: Q */
+    0x13, /* 0x15: R */
+    0x1F, /* 0x16: S */
+    0x14, /* 0x17: T */
+    0x16, /* 0x18: U */
+    0x2F, /* 0x19: V */
+    0x11, /* 0x1A: W */
+    0x2D, /* 0x1B: X */
+    0x15, /* 0x1C: Y */
+    0x2C, /* 0x1D: Z */
+    0x02, /* 0x1E: 1 */
+    0x03, /* 0x1F: 2 */
+    0x04, /* 0x20: 3 */
+    0x05, /* 0x21: 4 */
+    0x06, /* 0x22: 5 */
+    0x07, /* 0x23: 6 */
+    0x08, /* 0x24: 7 */
+    0x09, /* 0x25: 8 */
+    0x0A, /* 0x26: 9 */
+    0x0B, /* 0x27: 0 */
+    0x1C, /* 0x28: Enter */
+    0x01, /* 0x29: Esc */
+    0x0E, /* 0x2A: Backspace */
+    0x0F, /* 0x2B: Tab */
+    0x39, /* 0x2C: Space */
+    0x0C, /* 0x2D: - */
+    0x0D, /* 0x2E: = */
+    0x1A, /* 0x2F: [ */
+    0x1B, /* 0x30: ] */
+    0x2B, /* 0x31: \ */
+    0x2B, /* 0x32: Non-US #/~ -> \ */
+    0x27, /* 0x33: ; */
+    0x28, /* 0x34: ' */
+    0x29, /* 0x35: ` */
+    0x33, /* 0x36: , */
+    0x34, /* 0x37: . */
+    0x35, /* 0x38: / */
+    0x3A, /* 0x39: Caps Lock */
+    0x3B, /* 0x3A: F1 */
+    0x3C, /* 0x3B: F2 */
+    0x3D, /* 0x3C: F3 */
+    0x3E, /* 0x3D: F4 */
+    0x3F, /* 0x3E: F5 */
+    0x40, /* 0x3F: F6 */
+    0x41, /* 0x40: F7 */
+    0x42, /* 0x41: F8 */
+    0x43, /* 0x42: F9 */
+    0x44, /* 0x43: F10 */
+    0x00, /* 0x44: F11 */
+    0x00, /* 0x45: F12 */
+    0x00, /* 0x46: PrintScreen */
+    0x00, /* 0x47: ScrollLock */
+    0x00, /* 0x48: Pause */
+    0x52, /* 0x49: Insert */
+    0x47, /* 0x4A: Home */
+    0x49, /* 0x4B: PageUp */
+    0x53, /* 0x4C: Delete */
+    0x4F, /* 0x4D: End */
+    0x51, /* 0x4E: PageDown */
+    0x4D, /* 0x4F: Right Arrow */
+    0x4B, /* 0x50: Left Arrow */
+    0x50, /* 0x51: Down Arrow */
+    0x48  /* 0x52: Up Arrow */
+};
+
+static void tx_byte(uint8_t b) {
+    putchar(b);
+}
+
+static void emit_ikbd_mouse(uint8_t usb_btns, int16_t dx, int16_t dy) {
+    int8_t sx, sy;
+    uint8_t st_btns = 0;
+
+    if (dx > 120)  dx = 120;
+    if (dx < -120) dx = -120;
+    if (dy > 120)  dy = 120;
+    if (dy < -120) dy = -120;
+
+    sx = (int8_t)dx;
+    sy = (int8_t)(-dy);
+
+    /* Never allow dx/dy bytes to collide with 0xF6 (kbd header) or 0xF8..0xFB (mouse header) */
+    if ((uint8_t)sx >= 0xF6U && (uint8_t)sx <= 0xFBU) sx = -11;
+    if ((uint8_t)sy >= 0xF6U && (uint8_t)sy <= 0xFBU) sy = -11;
+
+    if (usb_btns & 0x01) st_btns |= 0x02; /* USB Left  -> ST bit 1 */
+    if (usb_btns & 0x02) st_btns |= 0x01; /* USB Right -> ST bit 0 */
+
+    tx_byte((uint8_t)(0xF8U | st_btns));
+    tx_byte((uint8_t)sx);
+    tx_byte((uint8_t)sy);
+}
+
+static void tx_kbd(uint8_t sc) {
+    tx_byte(0xF6U);
+    tx_byte(sc);
+}
+
+static void handle_usb_keyboard(const uint8_t __xdata *rep, uint16_t len) {
+    uint8_t mods, changed, i, j, k, sc;
+    if (len < 8) return;
+
+    mods = rep[0];
+    changed = mods ^ prev_mods;
+
+    /* Modifier bits: 0=LCtrl(0x1D), 1=LShift(0x2A), 2=LAlt(0x38), 4=RCtrl(0x1D), 5=RShift(0x36), 6=RAlt(0x38) */
+    if (changed & 0x01) tx_byte((mods & 0x01) ? 0x1D : (0x1D | 0x80));
+    if (changed & 0x10) tx_byte((mods & 0x10) ? 0x1D : (0x1D | 0x80));
+    if (changed & 0x02) tx_byte((mods & 0x02) ? 0x2A : (0x2A | 0x80));
+    if (changed & 0x20) tx_byte((mods & 0x20) ? 0x36 : (0x36 | 0x80));
+    if (changed & 0x04) tx_byte((mods & 0x04) ? 0x38 : (0x38 | 0x80));
+    if (changed & 0x40) tx_byte((mods & 0x40) ? 0x38 : (0x38 | 0x80));
+    prev_mods = mods;
+
+    /* Released keys (present in prev_keys, absent in rep[2..7]) */
+    for (i = 0; i < 6; i++) {
+        k = prev_keys[i];
+        if (k >= 0x04 && k < 0x53) {
+            uint8_t still_down = 0;
+            for (j = 2; j < 8; j++) {
+                if (rep[j] == k) { still_down = 1; break; }
+            }
+            if (!still_down) {
+                sc = hid_to_st[k];
+                if (sc) tx_kbd((uint8_t)(sc | 0x80));
+            }
+        }
+    }
+
+    /* Pressed keys (present in rep[2..7], absent in prev_keys) */
+    for (j = 2; j < 8; j++) {
+        k = rep[j];
+        if (k >= 0x04 && k < 0x53) {
+            uint8_t was_down = 0;
+            for (i = 0; i < 6; i++) {
+                if (prev_keys[i] == k) { was_down = 1; break; }
+            }
+            if (!was_down) {
+                sc = hid_to_st[k];
+                if (sc) tx_kbd(sc);
+            }
+        }
+    }
+
+    for (i = 0; i < 6; i++) prev_keys[i] = rep[2 + i];
+}
+
+static void handle_usb_mouse(const uint8_t __xdata *rep, uint16_t len) {
+    uint8_t btns;
+    int16_t dx, dy;
+    if (len < 3) return;
+
+    btns = rep[0] & 0x07;
+
+    /* Detect 12-bit packed X/Y reports (common on 1000-DPI optical mice when len >= 4) */
+    if (len >= 4 && (rep[3] == 0x00 || rep[3] == 0xFF) && ((rep[2] & 0x0F) == 0x00 || (rep[2] & 0x0F) == 0x0F)) {
+        int16_t raw12_x = (int16_t)(((uint16_t)(rep[2] & 0x0F) << 8) | rep[1]);
+        int16_t raw12_y = (int16_t)(((uint16_t)rep[3] << 4) | (rep[2] >> 4));
+        if (raw12_x & 0x0800) raw12_x |= (int16_t)0xF000;
+        if (raw12_y & 0x0800) raw12_y |= (int16_t)0xF000;
+        dx = raw12_x;
+        dy = raw12_y;
+    } else {
+        dx = (int8_t)rep[1];
+        dy = (int8_t)rep[2];
+    }
+
+    mouse_acc_x += dx;
+    mouse_acc_y += dy;
+    mouse_ticks++;
+
+    if (btns != prev_usb_btns || mouse_ticks >= 4) {
+        int16_t out_x = mouse_acc_x * 3;
+        int16_t out_y = mouse_acc_y * 3;
+        if (btns != prev_usb_btns || out_x != 0 || out_y != 0) {
+            emit_ikbd_mouse(btns, out_x, out_y);
+            mouse_acc_x   = 0;
+            mouse_acc_y   = 0;
+            prev_usb_btns = btns;
+        }
+        mouse_ticks = 0;
+    }
+}
+
+void processUart() {
+    while (RI) {
+        RI = 0;
+        uartRxBuff[rxPos] = SBUF;
+        if (uartRxBuff[rxPos] == '\n' || rxPos >= 63) {
+            if (uartRxBuff[0] == 'k' && uartRxBuff[1] == 'b') {
+                runBootloader();
+            }
+            rxPos = 0;
+        } else {
+            rxPos++;
+        }
+    }
+}
+
+void sendProtocolMSG(unsigned char msgtype, unsigned short length, unsigned char type, unsigned char device, unsigned char endpoint, unsigned char __xdata *msgbuffer) {
+    (void)msgtype; (void)length; (void)type; (void)device; (void)endpoint; (void)msgbuffer;
+}
+
+void sendHidPollMSG(unsigned char msgtype, unsigned short length, unsigned char type, unsigned char device, unsigned char endpoint, unsigned char __xdata *msgbuffer, unsigned char idVendorL, unsigned char idVendorH, unsigned char idProductL, unsigned char idProductH) {
+    (void)msgtype; (void)device; (void)endpoint;
+    (void)idVendorL; (void)idVendorH; (void)idProductL; (void)idProductH;
+
+    if (type == 0x06) {
+        handle_usb_keyboard(msgbuffer, length);
+    } else if (type == 0x02) {
+        handle_usb_mouse(msgbuffer, length);
+    }
+}
+

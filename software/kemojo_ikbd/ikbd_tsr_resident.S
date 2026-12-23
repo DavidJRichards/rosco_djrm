@@ -31,7 +31,7 @@
 .equ DUART_OPR_SET, 0x00F0001D  | Bit 3 (0x08) asserts OP3 low  (Red LED ON)
 .equ DUART_OPR_CLR, 0x00F0001F  | Bit 3 (0x08) releases OP3 high (Red LED OFF)
 
-| Shared Low-RAM Mirror for memmon / exptest
+| Shared Low-RAM Mirror for memmon / exptest / xtui
 .equ RTC_CNT_RAM,   0x000003F4
 .equ MOUSE_X_RAM,   0x000003F8  | 16-bit clamped X (0..639)
 .equ MOUSE_Y_RAM,   0x000003FA  | 16-bit clamped Y (0..479)
@@ -40,7 +40,7 @@
 | State Block Offsets (relative to tsr_state_area)
 .equ ST_MAGIC,      0           | 4 bytes: 'IKBD' (0x494B4244)
 .equ ST_MODS,       4           | 1 byte:  bit0=LShift, bit1=RShift, bit2=Ctrl, bit3=Alt, bit4=Caps
-.equ ST_MSTATE,     5           | 1 byte:  0=idle, 1=dx, 2=dy
+.equ ST_MSTATE,     5           | 1 byte:  0=idle, 1=dx, 2=dy, 3=kbd_scancode
 .equ ST_MHDR,       6           | 1 byte:  mouse header byte
 .equ ST_KHEAD,      7           | 1 byte:  ring buffer head (0..31)
 .equ ST_KTAIL,      8           | 1 byte:  ring buffer tail (0..31)
@@ -52,7 +52,7 @@
 .equ ST_MOUSE_Y,    22          | 2 bytes: int16_t accumulated mouse Y
 .equ ST_MOUSE_BTN,  24          | 1 byte:  bit 1 = Left, bit 0 = Right
 .equ ST_MOUSE_PAD,  25          | 1 byte:  reserved/padding
-.equ ST_OLD_TRAP15, 28          | 4 bytes: saved ROM TRAP #15 vector <-- Add here
+.equ ST_OLD_TRAP15, 28          | 4 bytes: saved ROM TRAP #15 vector
 .equ ST_KBUF,       32          | 32 bytes: ASCII ring buffer
 .equ ST_OLD_PRINT,     64       | 4 bytes: saved ROM _EFP_PRINT
 .equ ST_OLD_PRINTLN,   68       | 4 bytes: saved ROM _EFP_PRINTLN
@@ -204,6 +204,7 @@ tsr_irq3_hook:
     movea.l 4(%sp), %a0
     move.l  (%sp)+, (%sp)
     rts
+
 | ----------------------------------------------------------------------------
 | Resident Serial Output Vectors (DUART Channel A) for Boot Serial Console Mode
 | ----------------------------------------------------------------------------
@@ -306,8 +307,9 @@ tsr_trap15_hook:
     bsr.w   ser_tx_d0
     movem.l (%sp)+, %d0-%d1/%a1
     rte
+
 | ----------------------------------------------------------------------------
-| Helper: Drain DUART Channel B, decode IKBD packets, queue ASCII keys
+| Helper: Drain DUART Channel B, decode framed IKBD packets, queue ASCII keys
 | ----------------------------------------------------------------------------
 push_byte:
     moveq   #0, %d2
@@ -329,8 +331,14 @@ pump_ikbd:
     move.b  DUART_SRB, %d0
     btst    #5, %d0                     | Check Channel B Overrun Error (OE)
     beq.s   .chk_rxrdy
+.flush_oe:
+    move.b  DUART_RHRB, %d0             | Discard stale byte from 3-byte FIFO
+    btst    #0, DUART_SRB               | Any more stale bytes in FIFO?
+    bne.s   .flush_oe
     move.b  #0x40, DUART_CRB            | Clear Channel B error status
-    clr.b   ST_MSTATE(%a0)              | Re-sync IKBD packet state machine
+    clr.b   ST_MSTATE(%a0)              | Re-sync packet state machine
+    bra.s   .pump_loop
+
 .chk_rxrdy:
     btst    #0, %d0                     | Check Channel B RxRDY
     beq.w   .pump_done
@@ -338,18 +346,27 @@ pump_ikbd:
     moveq   #0, %d0
     move.b  DUART_RHRB, %d0             | Read incoming IKBD byte
 
-    | Check mouse packet state machine
+    | Check packet state machine (0=idle, 1=mouse_dx, 2=mouse_dy, 3=kbd_scancode)
     move.b  ST_MSTATE(%a0), %d1
     cmp.b   #1, %d1
     beq.s   .mouse_dx
     cmp.b   #2, %d1
     beq.s   .mouse_dy
+    cmp.b   #3, %d1
+    beq.w   .kbd_byte
 
+    | State 0: Check for keyboard header (0xF6)
+    cmp.b   #0xF6, %d0
+    bne.s   .chk_mouse_hdr
+    move.b  #3, ST_MSTATE(%a0)
+    bra.w   .pump_loop
+
+.chk_mouse_hdr:
     | State 0: Check for mouse header (0xF8..0xFB)
     cmp.b   #0xF8, %d0
-    blo.s   .not_mouse
+    blo.w   .pump_loop                  | Ignore any unframed/stray byte
     cmp.b   #0xFB, %d0
-    bhi.s   .not_mouse
+    bhi.w   .pump_loop
     move.b  %d0, ST_MHDR(%a0)
     and.b   #0x03, %d0                  | Extract button bits (bit 1=Left, bit 0=Right)
     move.b  %d0, ST_MOUSE_BTN(%a0)
@@ -373,7 +390,7 @@ pump_ikbd:
 
 .mouse_dy:
     ext.w   %d0
-    neg.w   %d0                     | Atari ST IKBD +Y is up; invert for screen Y (0=top)
+    neg.w   %d0                         | Atari ST IKBD +Y is up; invert for screen Y (0=top)
     add.w   ST_MOUSE_Y(%a0), %d0
     bge.s   .my_hi
     clr.w   %d0
@@ -388,7 +405,9 @@ pump_ikbd:
     clr.b   ST_MSTATE(%a0)
     bra.w   .pump_loop
 
-.not_mouse:
+.kbd_byte:
+    clr.b   ST_MSTATE(%a0)
+
     | Separate release bit (bit 7) and scancode (bits 0..6)
     move.b  %d0, %d2                    | D2 = raw byte (bit 7 = released)
     and.w   #0x7F, %d0                  | D0 = scancode (0..127)
@@ -431,24 +450,36 @@ pump_ikbd:
     bra.w   .pump_loop
 
 .chk_arrows:
-    cmp.b   #0x48, %d0                  | Up
+    cmp.b   #0x48, %d0                  | Up -> ESC [ A
     bne.s   .chk_down
     moveq   #'A', %d1
     bra.s   .send_arrow
 .chk_down:
-    cmp.b   #0x50, %d0                  | Down
+    cmp.b   #0x50, %d0                  | Down -> ESC [ B
     bne.s   .chk_right
     moveq   #'B', %d1
     bra.s   .send_arrow
 .chk_right:
-    cmp.b   #0x4D, %d0                  | Right
+    cmp.b   #0x4D, %d0                  | Right -> ESC [ C
     bne.s   .chk_left
     moveq   #'C', %d1
     bra.s   .send_arrow
 .chk_left:
-    cmp.b   #0x4B, %d0                  | Left
-    bne.s   .regular_key
+    cmp.b   #0x4B, %d0                  | Left -> ESC [ D
+    bne.s   .chk_home
     moveq   #'D', %d1
+    bra.s   .send_arrow
+
+.chk_home:
+    cmp.b   #0x47, %d0                  | Home -> ESC [ H
+    bne.s   .chk_end
+    moveq   #'H', %d1
+    bra.s   .send_arrow
+
+.chk_end:
+    cmp.b   #0x4F, %d0                  | End -> ESC [ F
+    bne.s   .chk_pgup
+    moveq   #'F', %d1
 
 .send_arrow:
     btst    #7, %d2
@@ -459,6 +490,40 @@ pump_ikbd:
     moveq   #'[', %d1
     bsr.w   push_byte
     move.b  (%sp)+, %d1
+    bsr.w   push_byte
+    bra.w   .pump_loop
+
+.chk_pgup:
+    cmp.b   #0x49, %d0                  | PageUp -> ESC [ 5 ~
+    bne.s   .chk_pgdn
+    moveq   #'5', %d1
+    bra.s   .send_tilde_nav
+
+.chk_pgdn:
+    cmp.b   #0x51, %d0                  | PageDown -> ESC [ 6 ~
+    bne.s   .chk_del
+    moveq   #'6', %d1
+
+.send_tilde_nav:
+    btst    #7, %d2
+    bne.w   .pump_loop
+    move.b  %d1, -(%sp)
+    moveq   #27, %d1
+    bsr.w   push_byte
+    moveq   #'[', %d1
+    bsr.w   push_byte
+    move.b  (%sp)+, %d1
+    bsr.w   push_byte
+    moveq   #'~', %d1
+    bsr.w   push_byte
+    bra.w   .pump_loop
+
+.chk_del:
+    cmp.b   #0x53, %d0                  | Delete -> 0x7F (DEL)
+    bne.s   .regular_key
+    btst    #7, %d2
+    bne.w   .pump_loop
+    moveq   #0x7F, %d1
     bsr.w   push_byte
     bra.w   .pump_loop
 
@@ -529,5 +594,5 @@ keymap_shift:
 
     .align 4
 tsr_state_area:
-    .space 64
+    .space 80
 tsr_blob_end:
