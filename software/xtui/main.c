@@ -8,6 +8,8 @@
 #include "xosera_m68k_api.h"
 #include "xtui.h"
 #include "xtui_edit.h"
+#include "xtui_kermit.h"
+
 
 #define MAX_FILES     256
 #define VIEW_BUF_SIZE 16384
@@ -672,7 +674,7 @@ void kmain(void) {
 
         xtui_fill_rect(0, 0, cols, 1, ' ', XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
 	xtui_puts_clipped(1, 0, cols - 2,
-	                  "[C]opy [M]ove [D]el [R]en [K]Dir [N]ew [E]dit [V]iew [H]ex [I]nfo [Q]uit",
+	                  "[C]py [M]ov [D]el [R]en [K]Dir [N]ew [E]dt [G]et [S]nd [V]w [H]x [I]nf [Q]t",
 	                  XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
 
         xtui_fill_rect(0, rows - 1, cols, 1, ' ', XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE));
@@ -922,6 +924,20 @@ void kmain(void) {
                 }
             }
         }
+} else if (ev.type == EV_KEY_CHAR && (ev.ch == 'g' || ev.ch == 'G')) {
+    if (xtui_kermit_get(src_dp->path)) {
+        load_dir_pane(&left_pane);
+        load_dir_pane(&right_pane);
+        left_list.item_count  = left_pane.count;
+        right_list.item_count = right_pane.count;
+    }
+} else if (ev.type == EV_KEY_CHAR && (ev.ch == 's' || ev.ch == 'S')) {
+    if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
+        const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
+        char path[160];
+        build_child_path(path, sizeof(path), src_dp->path, sel->name);
+        (void)xtui_kermit_send(path, sel->name);
+    }
         } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'x' || ev.ch == 'X')) {
             if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
                 const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];

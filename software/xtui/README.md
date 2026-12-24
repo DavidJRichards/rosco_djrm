@@ -1,11 +1,11 @@
-# xtui — Zero-Allocation Text UI Framework, File Commander & Editor
+# xtui — Zero-Allocation Text UI Framework, File Commander, Editor & Kermit Transfer
 
-`xtui` is a lightweight, zero-heap-allocation Text User Interface (TUI) library, dual-pane SD card file manager, and full-screen text editor written in C11 and Motorola 68030 assembly for the **rosco_m68k** (`68030` + **Xosera** FPGA video) platform.
+`xtui` is a lightweight, zero-heap-allocation Text User Interface (TUI) library, dual-pane SD card file manager, full-screen text editor, and E-Kermit serial transfer client written in C11 and Motorola 68030 assembly for the **rosco_m68k** (`68030` + **Xosera** FPGA video) platform.
 
 ## Screen Layout (`80×30` / `80×60` / `106×30` / `106×60`)
 
 ```text
-[C]opy [M]ove [D]el [R]en [K]Dir [N]ew [E]dit [V]iew [H]ex [I]nfo [Q]uit
+[C]opy [M]ove [D]el [R]en [K]Dir [N]ew [E]dt [G]et [S]nd [V]w [H]x [I]nf [Q]t
 ╔ / ═══════════════════════════════════╗┌ /docs ───────────────────────────────┐
 ║[docs]                                █│[..]                                  │
 ║captain.txt                       1392░│notes.txt                          420│
@@ -36,6 +36,8 @@ L:/ (42) | R:/docs (3) [DIR] | TAB:Pane  Enter:Open  [X]:Run
     * **`[INF]` Live File Info Panel:** Displays full filename, directory path, FAT `YYYY-MM-DD HH:MM:SS` modification timestamp, byte size, starting cluster, detected file format (`.XRA` resolution/color depth, `.BIN` `_init` load target address, source/text line endings), and a 16-byte header hex dump.
 * **Built-In Full-Screen Text Editor (`xtui_edit.c`, `xtui_edit.h`):**
   * Edits text/source files up to `16 KB` (`XTUI_EDIT_MAX_BYTES`) in a full-width editor view (`[E]`), preserving original `CRLF` vs. `LF` line endings on save.
+* **E-Kermit Serial File Transfer (`xtui_kermit.c`, `xtui_kermit.h`):**
+  * Receive (`[G]`) files over DUART Channel A (`115200 8N1`) directly into the active pane's current directory (up to `256 KB`), or send (`[S]`) the selected file back to the host (`C-Kermit`), with `Esc` abort support via IKBD Channel B.
 * **Full-Screen `.XRA` Image Viewer & `.BIN` Runner (`main.c`, `exec_hook.S`):**
   * Pressing `Enter` on an `.XRA` (`XRAW`) image switches Xosera into `320 × 240` or `424 × 240` `8-bpp` (256-color) graphics mode, renders the image full-screen, and restores `XANSI` on keypress.
   * Pressing `Enter` or `[X]` on a `.BIN` executable loads it to `0x00040000`, flushes `68030` instruction/data caches (`CACR = 0x0808`), and hooks `EFP_PROG_EXIT` (`0x00000490`) to catch clean `exit()` returns back into `xtui`.
@@ -56,6 +58,8 @@ L:/ (42) | R:/docs (3) [DIR] | TAB:Pane  Enter:Open  [X]:Run
 | `K` | Create new directory in current pane |
 | `N` | Create new empty file in current pane (auto-selects new file) |
 | `E` | Open selected text/source file in the full-screen `16 KB` text editor |
+| `G` | Receive a file via E-Kermit (`115200 8N1`) into active pane's directory |
+| `S` | Send selected file via E-Kermit (`115200 8N1`) to host (`Esc` to abort) |
 | `V` | Toggle right pane between `[DIR]` dual-pane browser and file viewer |
 | `H` | Toggle `[HEX]` / `[TXT]` view mode (works on text, `.BIN`, and `.XRA` files) |
 | `I` | Toggle `[INF]` live File Properties, RTC timestamp & header inspection |
@@ -103,7 +107,8 @@ doxygen Doxyfile
 * `xtui.h` — Public TUI API, color/attribute macros, event types, virtual list widget, and modal dialog (`message`, `confirm`, `input`) definitions.
 * `xtui.c` — Shadow buffer renderer, custom `8 × 16` / `8 × 8` box-drawing glyph installer, dirty-span ANSI emitter, modal dialogs, and IKBD/keyboard polling.
 * `xtui_edit.h` / `xtui_edit.c` — Full-screen `16 KB` text editor with horizontal/vertical scrolling, `CRLF`/`LF` preservation, and save prompts.
+* `xtui_kermit.h` / `xtui_kermit.c` — E-Kermit serial file transfer (`[G]` Get / `[S]` Send) over DUART Channel A (`115200 8N1`).
 * `main.c` — Dual-pane SD Commander, file Copy/Move/Delete/Rename/MkDir/New File operations, 3-mode file viewer (`[TXT]`/`[HEX]`/`[INF]`), full-screen `.XRA` viewer, and binary loader.
 * `exec_hook.S` — `68030` register/stack preservation and `EFP_PROG_EXIT` (`0x00000490`) return trampoline for child `.BIN` execution.
-* `Makefile` — Builds `xtui.elf` and `xtui.bin` linked at `0x00080000` (`hugerom_rosco_m68k_program.ld`) with `FATFS_INC_TIME_DATE_SUPPORT=1`.
+* `Makefile` — Builds `xtui.elf` and `xtui.bin` linked at `0x00080000` (`hugerom_rosco_m68k_program.ld`) with `FATFS_INC_TIME_DATE_SUPPORT=1` and `rosco_m68k` stage2 E-Kermit.
 * `Doxyfile` — Doxygen + Graphviz configuration inheriting `../Doxyfile`.
