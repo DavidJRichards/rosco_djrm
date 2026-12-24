@@ -307,7 +307,7 @@ unsigned char hostCtrlTransfer(unsigned char __xdata *DataBuf, unsigned short *R
 			{
 				delayUs(200);
 				UH_TX_LEN = RemLen >= endpoint0Size ? endpoint0Size : RemLen;
-				//memcpy(TxBuffer, pBuf, UH_TX_LEN);
+				memcpy(TxBuffer, pBuf, UH_TX_LEN);
 				pBuf += UH_TX_LEN;
 				if (pBuf[1] == 0x09)
 				{
@@ -563,6 +563,30 @@ void pollHIDdevice()
 	}
 }
 
+void setHIDKeyboardLEDs(unsigned char led_mask)
+{
+    static __xdata uint8_t led_out;
+    unsigned char hiddevice;
+    PXUSB_SETUP_REQ pSetupReq = ((PXUSB_SETUP_REQ)TxBuffer);
+
+    led_out = led_mask;
+    for (hiddevice = 0; hiddevice < MAX_HID_DEVICES; hiddevice++)
+    {
+        if (HIDdevice[hiddevice].connected && HIDdevice[hiddevice].type == REPORT_USAGE_KEYBOARD)
+        {
+            selectHubPort(HIDdevice[hiddevice].rootHub, 0);
+            pSetupReq->bRequestType = USB_REQ_TYP_CLASS | USB_REQ_RECIP_INTERF;
+            pSetupReq->bRequest     = HID_SET_REPORT;
+            pSetupReq->wValueL      = 0x00;
+            pSetupReq->wValueH      = 0x02;
+            pSetupReq->wIndexL      = HIDdevice[hiddevice].interface;
+            pSetupReq->wIndexH      = 0x00;
+            pSetupReq->wLengthL     = 0x01;
+            pSetupReq->wLengthH     = 0x00;
+            hostCtrlTransfer(&led_out, 0, 1);
+        }
+    }
+}
 
 void parseHIDDeviceReport(unsigned char __xdata *report, unsigned short length, unsigned char CurrentDevive)
 {

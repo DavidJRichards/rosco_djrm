@@ -29,6 +29,7 @@ void main()
         processUart();
         s = checkRootHubConnections();
         pollHIDdevice();
+        tickKeyboardRepeat();
     }
 }
 

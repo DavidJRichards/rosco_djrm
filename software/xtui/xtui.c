@@ -468,9 +468,11 @@ void xtui_refresh(void) {
 bool xtui_poll_event(xtui_event_t *ev) {
     memset(ev, 0, sizeof(*ev));
 
+    /* Drain DUART Channel B via IKBD TSR first so MOUSE_X/Y_RAM are up-to-date */
+    bool has_key = mcCheckInput();
+
     /* 1. Check IKBD mouse movement / clicks from low RAM */
-    int16_t raw_x = MOUSE_X_RAM;
-    int16_t raw_y = MOUSE_Y_RAM;
+    int16_t raw_x = MOUSE_X_RAM;    int16_t raw_y = MOUSE_Y_RAM;
     uint8_t btns  = MOUSE_BTN_RAM;
     if (raw_x < 0) raw_x = 0;
     if (raw_x > 639) raw_x = 639;

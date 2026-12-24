@@ -106,5 +106,6 @@ unsigned char checkRootHubConnections();
 
 void resetHubDevices(unsigned char hubindex);
 void pollHIDdevice();
+void setHIDKeyboardLEDs(unsigned char led_mask);
 
 #endif

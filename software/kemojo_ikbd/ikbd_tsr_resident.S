@@ -433,12 +433,15 @@ pump_ikbd:
     moveq   #3, %d1
 
 .update_mod:
+    move.b  ST_MODS(%a0), %d3
     btst    #7, %d2
     bne.s   .clear_mod
-    bset    %d1, ST_MODS(%a0)
+    bset    %d1, %d3
+    move.b  %d3, ST_MODS(%a0)
     bra.w   .pump_loop
 .clear_mod:
-    bclr    %d1, ST_MODS(%a0)
+    bclr    %d1, %d3
+    move.b  %d3, ST_MODS(%a0)
     bra.w   .pump_loop
 
 .chk_caps:
@@ -531,6 +534,16 @@ pump_ikbd:
     btst    #7, %d2                     | Ignore key release for regular keys
     bne.w   .pump_loop
 
+    cmp.b   #0x60, %d0                  | UK Non-US \ / | key (next to Left Shift)
+    bne.s   .chk_table_bounds
+    moveq   #92, %d1                    | '\'
+    move.b  ST_MODS(%a0), %d2
+    and.b   #0x03, %d2
+    beq.w   .push_char
+    moveq   #'|', %d1
+    bra.w   .push_char
+
+.chk_table_bounds:
     cmp.w   #0x3C, %d0                  | Bounds check scancode table
     bhs.w   .pump_loop
 
@@ -577,19 +590,20 @@ pump_ikbd:
 .pump_done:
     rts
 
+
 | ----------------------------------------------------------------------------
 | PC-Relative Keymap Tables (kept inside .text.ikbd_tsr)
 | ----------------------------------------------------------------------------
 keymap_normal:
     .byte 0,   27,  '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 8,   9
     .byte 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', 13,  0,   'a', 's'
-    .byte 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', 39,  '`', 0,   92,  'z', 'x', 'c', 'v'
+    .byte 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', 39,  '`', 0,   '#', 'z', 'x', 'c', 'v'
     .byte 'b', 'n', 'm', ',', '.', '/', 0,   '*', 0,   ' ', 0,   0
 
 keymap_shift:
-    .byte 0,   27,  '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', 8,   9
+    .byte 0,   27,  '!', '"', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', 8,   9
     .byte 'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '{', '}', 13,  0,   'A', 'S'
-    .byte 'D', 'F', 'G', 'H', 'J', 'K', 'L', ':', '"', '~', 0,   '|', 'Z', 'X', 'C', 'V'
+    .byte 'D', 'F', 'G', 'H', 'J', 'K', 'L', ':', '@', '~', 0,   '~', 'Z', 'X', 'C', 'V'
     .byte 'B', 'N', 'M', '<', '>', '?', 0,   '*', 0,   ' ', 0,   0
 
     .align 4
