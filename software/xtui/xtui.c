@@ -502,21 +502,36 @@ bool xtui_poll_event(xtui_event_t *ev) {
     if (ch == '\t') { ev->type = EV_KEY_TAB; return true; }
     if (ch == '\r' || ch == '\n') { ev->type = EV_KEY_ENTER; return true; }
     if (ch == 0x1B) {
+        /* Give IKBD / serial a brief window to push '[' and final CSI byte */
+        for (int w = 0; w < 5 && !mcCheckInput(); w++) mcBusywait(500);
         if (!mcCheckInput()) { ev->type = EV_KEY_ESC; return true; }
         uint8_t b1 = (uint8_t)mcInputchar();
-        if (b1 == '[' && mcCheckInput()) {
-            uint8_t b2 = (uint8_t)mcInputchar();
-            if (b2 == 'A') { ev->type = EV_KEY_UP; return true; }
-            if (b2 == 'B') { ev->type = EV_KEY_DOWN; return true; }
-            if (b2 == 'C') { ev->type = EV_KEY_RIGHT; return true; }
-            if (b2 == 'D') { ev->type = EV_KEY_LEFT; return true; }
-            if (b2 == 'H') { ev->type = EV_KEY_HOME; return true; }
-            if (b2 == 'F') { ev->type = EV_KEY_END; return true; }
-            if (b2 == '5' && mcCheckInput()) { (void)mcInputchar(); ev->type = EV_KEY_PGUP; return true; }
-            if (b2 == '6' && mcCheckInput()) { (void)mcInputchar(); ev->type = EV_KEY_PGDN; return true; }
+        if (b1 == '[') {
+            for (int w = 0; w < 5 && !mcCheckInput(); w++) mcBusywait(500);
+            if (mcCheckInput()) {
+                uint8_t b2 = (uint8_t)mcInputchar();
+                if (b2 == 'A') { ev->type = EV_KEY_UP; return true; }
+                if (b2 == 'B') { ev->type = EV_KEY_DOWN; return true; }
+                if (b2 == 'C') { ev->type = EV_KEY_RIGHT; return true; }
+                if (b2 == 'D') { ev->type = EV_KEY_LEFT; return true; }
+                if (b2 == 'H') { ev->type = EV_KEY_HOME; return true; }
+                if (b2 == 'F') { ev->type = EV_KEY_END; return true; }
+                if (b2 == '5') {
+                    for (int w = 0; w < 5 && !mcCheckInput(); w++) mcBusywait(500);
+                    if (mcCheckInput()) (void)mcInputchar();
+                    ev->type = EV_KEY_PGUP;
+                    return true;
+                }
+                if (b2 == '6') {
+                    for (int w = 0; w < 5 && !mcCheckInput(); w++) mcBusywait(500);
+                    if (mcCheckInput()) (void)mcInputchar();
+                    ev->type = EV_KEY_PGDN;
+                    return true;
+                }
+            }
         }
-        ev->type = EV_KEY_ESC;
-        return true;
+        /* Ignore partial/unknown escape sequence rather than triggering a false Quit! */
+        return false;
     }
     ev->type = EV_KEY_CHAR;
     ev->ch   = (char)ch;

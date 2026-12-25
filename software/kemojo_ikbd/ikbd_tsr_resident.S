@@ -329,7 +329,7 @@ pump_ikbd:
 
 .pump_loop:
     move.b  DUART_SRB, %d0
-    btst    #5, %d0                     | Check Channel B Overrun Error (OE)
+    andi.b  #0x70, %d0                  | Check OE (bit 4), PE (bit 5), or FE (bit 6)
     beq.s   .chk_rxrdy
 .flush_oe:
     move.b  DUART_RHRB, %d0             | Discard stale byte from 3-byte FIFO
@@ -340,7 +340,7 @@ pump_ikbd:
     bra.s   .pump_loop
 
 .chk_rxrdy:
-    btst    #0, %d0                     | Check Channel B RxRDY
+    btst    #0, DUART_SRB               | Check Channel B RxRDY
     beq.w   .pump_done
 
     moveq   #0, %d0

@@ -709,7 +709,9 @@ void kmain(void) {
         int prev_sel        = src_ls->sel_index;
 
         if (ev.type == EV_KEY_ESC || (ev.type == EV_KEY_CHAR && (ev.ch == 'q' || ev.ch == 'Q'))) {
-            break;
+            if (xtui_confirm_box("Exit xtui", "Return to shell / boot menu?", "")) {
+                break;
+            }
         } else if (ev.type == EV_KEY_TAB) {
             left_list.focused  = !left_list.focused;
             right_list.focused = !right_list.focused;

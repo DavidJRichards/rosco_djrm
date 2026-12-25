@@ -259,9 +259,11 @@ static void handle_usb_mouse(const uint8_t __xdata *rep, uint16_t len) {
     mouse_acc_y += dy;
     mouse_ticks++;
 
-    if (btns != prev_usb_btns || mouse_ticks >= 4) {
-        int16_t sx_mul = (mouse_acc_x > 3 || mouse_acc_x < -3) ? 12 : 6;
-        int16_t sy_mul = (mouse_acc_y > 3 || mouse_acc_y < -3) ? 12 : 6;
+    if (btns != prev_usb_btns || mouse_ticks >= 16) {
+        int16_t ax = (mouse_acc_x < 0) ? -mouse_acc_x : mouse_acc_x;
+        int16_t ay = (mouse_acc_y < 0) ? -mouse_acc_y : mouse_acc_y;
+        int16_t sx_mul = (ax > 10) ? 2 : 1;
+        int16_t sy_mul = (ay > 10) ? 2 : 1;
         int16_t out_x = mouse_acc_x * sx_mul;
         int16_t out_y = mouse_acc_y * sy_mul;
         if (btns != prev_usb_btns || out_x != 0 || out_y != 0) {
