@@ -235,24 +235,69 @@ static void handle_usb_keyboard(const uint8_t __xdata *rep, uint16_t len) {
         setHIDKeyboardLEDs(kbd_led_mask);
     }
 }
-
+#if 1
 static void handle_usb_mouse(const uint8_t __xdata *rep, uint16_t len) {
     uint8_t btns;
     int16_t dx, dy;
     if (len < 3) return;
 
     btns = rep[0] & 0x07;
+    dx   = (int8_t)rep[1];
+    dy   = (int8_t)rep[2];
 
-    if (len >= 4 && (rep[3] == 0x00 || rep[3] == 0xFF) && ((rep[2] & 0x0F) == 0x00 || (rep[2] & 0x0F) == 0x0F)) {
-        int16_t raw12_x = (int16_t)(((uint16_t)(rep[2] & 0x0F) << 8) | rep[1]);
-        int16_t raw12_y = (int16_t)(((uint16_t)rep[3] << 4) | (rep[2] >> 4));
-        if (raw12_x & 0x0800) raw12_x |= (int16_t)0xF000;
-        if (raw12_y & 0x0800) raw12_y |= (int16_t)0xF000;
-        dx = raw12_x;
-        dy = raw12_y;
+    mouse_acc_x += dx;
+    mouse_acc_y += dy;
+    mouse_ticks++;
+
+    if (btns != prev_usb_btns || mouse_ticks >= 8) {
+        int16_t ax = (mouse_acc_x < 0) ? -mouse_acc_x : mouse_acc_x;
+        int16_t ay = (mouse_acc_y < 0) ? -mouse_acc_y : mouse_acc_y;
+        int16_t sx_mul = (ax > 16) ? 2 : 1;
+        int16_t sy_mul = (ay > 16) ? 2 : 1;
+        int16_t out_x = mouse_acc_x * sx_mul;
+        int16_t out_y = mouse_acc_y * sy_mul;
+        if (btns != prev_usb_btns || out_x != 0 || out_y != 0) {
+            emit_ikbd_mouse(btns, out_x, out_y);
+            mouse_acc_x   = 0;
+            mouse_acc_y   = 0;
+            prev_usb_btns = btns;
+        }
+        mouse_ticks = 0;
+    }
+}
+
+#else
+static void handle_usb_mouse(const uint8_t __xdata *rep, uint16_t len) {
+    /* Temporary diagnostic: send 0xAA marker + len + first 6 bytes to ikbd_mon */
+    uint8_t n = (len > 6) ? 6 : (uint8_t)len;
+    tx_byte(0xAA);
+    tx_byte(n);
+    for (uint8_t i = 0; i < n; i++) tx_byte(rep[i]);
+}
+// alt
+static void handle_usb_mouse(const uint8_t __xdata *rep, uint16_t len) {
+    uint8_t btns;
+    int16_t dx, dy;
+    if (len < 3) return;
+
+    /* Some wireless combo dongles prepend a 1-byte Report ID (0x01/0x02) on Interface 1 */
+    if (len >= 4 && (rep[0] == 0x01 || rep[0] == 0x02) && (rep[1] & 0xF8) == 0) {
+        btns = rep[1] & 0x07;
+        dx   = (int8_t)rep[2];
+        dy   = (int8_t)rep[3];
     } else {
-        dx = (int8_t)rep[1];
-        dy = (int8_t)rep[2];
+        btns = rep[0] & 0x07;
+        if (len >= 4 && (rep[3] == 0x00 || rep[3] == 0xFF) && ((rep[2] & 0x0F) == 0x00 || (rep[2] & 0x0F) == 0x0F)) {
+            int16_t raw12_x = (int16_t)(((uint16_t)(rep[2] & 0x0F) << 8) | rep[1]);
+            int16_t raw12_y = (int16_t)(((uint16_t)rep[3] << 4) | (rep[2] >> 4));
+            if (raw12_x & 0x0800) raw12_x |= (int16_t)0xF000;
+            if (raw12_y & 0x0800) raw12_y |= (int16_t)0xF000;
+            dx = raw12_x;
+            dy = raw12_y;
+        } else {
+            dx = (int8_t)rep[1];
+            dy = (int8_t)rep[2];
+        }
     }
 
     mouse_acc_x += dx;
@@ -275,7 +320,7 @@ static void handle_usb_mouse(const uint8_t __xdata *rep, uint16_t len) {
         mouse_ticks = 0;
     }
 }
-
+#endif
 void processUart() {
     while (RI) {
         RI = 0;

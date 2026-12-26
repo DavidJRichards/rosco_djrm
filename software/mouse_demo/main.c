@@ -107,24 +107,39 @@ void kmain(void) {
             int max_x = ((prev_x > mouse.x) ? prev_x : mouse.x) + 8;
             int max_y = ((prev_y > mouse.y) ? prev_y : mouse.y) + 8;
 
-            int gx = (mouse.x / 8) * 8;
-            int gy = (mouse.y / 8) * 8;
-
             /* Keep top 16px toolbar and bottom 16px coordinate bar clear */
-            if (gy >= 16 && gy < (GFX_H - 16) && (ldown || rdown)) {
-                if (ldown) {
-                    uint8_t col = brush_colors[color_idx];
-                    gfx_fill_rect(gx, gy, 8, 8, col);
-                    gfx_draw_rect(gx, gy, 8, 8, (col == COL_WHITE) ? COL_CYAN : COL_WHITE);
-                } else {
-                    gfx_fill_rect(gx, gy, 8, 8, COL_NAVY);
-                }
-                gfx_save_rect(gx, gy, 8, 8);
+            if (ldown || rdown) {
+                int x0 = prev_x, y0 = prev_y;
+                int x1 = mouse.x, y1 = mouse.y;
+                int dx = (x1 > x0) ? (x1 - x0) : (x0 - x1);
+                int sx = (x0 < x1) ? 1 : -1;
+                int dy = (y1 > y0) ? (y0 - y1) : (y1 - y0);
+                int sy = (y0 < y1) ? 1 : -1;
+                int err = dx + dy;
 
-                if (gx < min_x) min_x = gx;
-                if (gy < min_y) min_y = gy;
-                if (gx + 8 > max_x) max_x = gx + 8;
-                if (gy + 8 > max_y) max_y = gy + 8;
+                for (;;) {
+                    int gx = (x0 / 8) * 8;
+                    int gy = (y0 / 8) * 8;
+                    if (gy >= 16 && gy < (GFX_H - 16)) {
+                        if (ldown) {
+                            uint8_t col = brush_colors[color_idx];
+                            gfx_fill_rect(gx, gy, 8, 8, col);
+                            gfx_draw_rect(gx, gy, 8, 8, (col == COL_WHITE) ? COL_CYAN : COL_WHITE);
+                        } else {
+                            gfx_fill_rect(gx, gy, 8, 8, COL_NAVY);
+                        }
+                        gfx_save_rect(gx, gy, 8, 8);
+
+                        if (gx < min_x) min_x = gx;
+                        if (gy < min_y) min_y = gy;
+                        if (gx + 8 > max_x) max_x = gx + 8;
+                        if (gy + 8 > max_y) max_y = gy + 8;
+                    }
+                    if (x0 == x1 && y0 == y1) break;
+                    int e2 = err << 1;
+                    if (e2 >= dy) { err += dy; x0 += sx; }
+                    if (e2 <= dx) { err += dx; y0 += sy; }
+                }
             }
 
             /* 2. Update live X/Y/Button readout and include it in the dirty box */

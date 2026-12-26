@@ -483,9 +483,14 @@ bool xtui_poll_event(xtui_event_t *ev) {
         uint8_t mr = (uint8_t)(((int32_t)raw_y * (int32_t)scr_rows) / 480);
         if (mc >= scr_cols) mc = (uint8_t)(scr_cols - 1);
         if (mr >= scr_rows) mr = (uint8_t)(scr_rows - 1);
-        if ((btns & 0x02U) && !(prev_btn & 0x02U)) {
-            prev_mx = mc; prev_my = mr; prev_btn = btns;
-            ev->type = EV_MOUSE_CLICK; ev->col = mc; ev->row = mr; ev->btns = btns;
+        bool left_down  = ((btns & 0x02U) != 0);
+        bool left_latch = ((btns & 0x80U) != 0);
+        if (left_latch) {
+            MOUSE_BTN_RAM = (uint8_t)(btns & ~0x80U);
+        }
+        if ((left_down && !(prev_btn & 0x02U)) || left_latch) {
+            prev_mx = mc; prev_my = mr; prev_btn = (uint8_t)(btns & 0x03U);
+            ev->type = EV_MOUSE_CLICK; ev->col = mc; ev->row = mr; ev->btns = (uint8_t)(btns & 0x03U);
             return true;
         }
         if (mc != prev_mx || mr != prev_my) {

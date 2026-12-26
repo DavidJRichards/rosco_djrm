@@ -401,7 +401,22 @@ pump_ikbd:
 .my_ok:
     move.w  %d0, ST_MOUSE_Y(%a0)
     move.w  %d0, MOUSE_Y_RAM
-    move.b  ST_MOUSE_BTN(%a0), MOUSE_BTN_RAM
+
+    | Merge live button bits (1=L, 0=R) with latched click bits (7=L, 6=R) in MOUSE_BTN_RAM
+    move.b  MOUSE_BTN_RAM, %d1
+    and.b   #0xC0, %d1                  | Preserve existing unconsumed click latches (bits 7 & 6)
+    move.b  ST_MOUSE_BTN(%a0), %d0
+    btst    #1, %d0                     | Left button down?
+    beq.s   .no_l_latch
+    bset    #7, %d1                     | Latch Left-click edge
+.no_l_latch:
+    btst    #0, %d0                     | Right button down?
+    beq.s   .no_r_latch
+    bset    #6, %d1                     | Latch Right-click edge
+.no_r_latch:
+    or.b    %d0, %d1
+    move.b  %d1, MOUSE_BTN_RAM
+
     clr.b   ST_MSTATE(%a0)
     bra.w   .pump_loop
 

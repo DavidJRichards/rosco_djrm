@@ -2,6 +2,7 @@
 #include <machine.h>
 
 #define TSR_MAGIC_LONG 0x494B4244UL /* 'IKBD' */
+#define MOUSE_BTN_RAM  (*(volatile uint8_t *)0x000003FCUL)
 
 static volatile ikbd_tsr_state_t *find_ikbd_tsr(void) {
     /* _EFP_INPUTCHAR points directly to tsr_efp_recvchar inside the resident TSR */
@@ -33,6 +34,9 @@ bool mouse_init(mouse_t *m, int16_t screen_w, int16_t screen_h) {
     m->buttons = 0;
     m->prev_buttons = 0;
 
+    /* Clear any stale latched click bits */
+    MOUSE_BTN_RAM &= 0x03U;
+
     mouse_set_pos(m, screen_w / 2, screen_h / 2);
     return true;
 }
@@ -47,8 +51,10 @@ void mouse_set_pos(mouse_t *m, int16_t x, int16_t y) {
     m->y = y;
 
     if (m->tsr) {
-        m->tsr->mouse_x = x;
-        m->tsr->mouse_y = y;
+        int16_t sw = m->max_x + 1;
+        int16_t sh = m->max_y + 1;
+        m->tsr->mouse_x = (sw > 0) ? (int16_t)(((int32_t)x * 640) / sw) : x;
+        m->tsr->mouse_y = (sh > 0) ? (int16_t)(((int32_t)y * 480) / sh) : y;
     }
 }
 
@@ -58,21 +64,34 @@ void mouse_update(mouse_t *m) {
     /* Drain DUART Channel B via firmware poll */
     (void)mcCheckchar();
 
-    int16_t rx = m->tsr->mouse_x;
-    int16_t ry = m->tsr->mouse_y;
+    int16_t raw_x = m->tsr->mouse_x;
+    int16_t raw_y = m->tsr->mouse_y;
+    if (raw_x < 0) raw_x = 0; else if (raw_x > 639) raw_x = 639;
+    if (raw_y < 0) raw_y = 0; else if (raw_y > 479) raw_y = 479;
 
-    if (rx < 0) { rx = 0; m->tsr->mouse_x = 0; }
-    else if (rx > m->max_x) { rx = m->max_x; m->tsr->mouse_x = m->max_x; }
+    int16_t sw = m->max_x + 1;
+    int16_t sh = m->max_y + 1;
+    int16_t sx = (int16_t)(((int32_t)raw_x * sw) / 640);
+    int16_t sy = (int16_t)(((int32_t)raw_y * sh) / 480);
+    if (sx > m->max_x) sx = m->max_x;
+    if (sy > m->max_y) sy = m->max_y;
 
-    if (ry < 0) { ry = 0; m->tsr->mouse_y = 0; }
-    else if (ry > m->max_y) { ry = m->max_y; m->tsr->mouse_y = m->max_y; }
+    m->x = sx;
+    m->y = sy;
 
-    m->x = rx;
-    m->y = ry;
+    /* Read instantaneous buttons (bits 1:0) + TSR latched click edges (bit 7=L, bit 6=R) */
+    uint8_t btn_reg = MOUSE_BTN_RAM;
+    uint8_t live    = btn_reg & 0x03U;
+    uint8_t latched = 0;
 
-    uint8_t sample = m->tsr->mouse_btn;
+    if (btn_reg & 0x80U) latched |= MOUSE_BTN_LEFT;
+    if (btn_reg & 0x40U) latched |= MOUSE_BTN_RIGHT;
+    if (btn_reg & 0xC0U) {
+        MOUSE_BTN_RAM = live; /* Consume latched click bits */
+    }
+
     m->prev_buttons = m->buttons;
-    /* Only accept a button state when two consecutive samples agree */
-    m->buttons = (sample & m->raw_buttons) | (m->buttons & (sample | m->raw_buttons));
-    m->raw_buttons = sample;
+    /* Report latched click on this frame even if button was already released */
+    m->buttons      = live | (latched & ~m->prev_buttons);
+    m->raw_buttons  = live;
 }

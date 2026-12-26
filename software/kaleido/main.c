@@ -27,10 +27,9 @@
 
 /* Canonical 60-deg wedge pixels (~4,850 entries in cached lower 1 MB) */
 typedef struct {
-    uint8_t r;
-    uint8_t theta;
-    uint8_t is_rim;
-    uint8_t pad;
+    uint16_t flat_idx; /* theta * RADIUS + r */
+    uint8_t  theta;
+    uint8_t  is_rim;
 } canon_px_t;
 
 /* All hot buffers kept inside cached lower 1 MB RAM (0x00080000 .. 0x000EAFFF) */
@@ -172,11 +171,12 @@ __attribute__((noinline)) static void build_polar_lut(void) {
             if (r2 > RADIUS_SQ) continue;
 
             int theta = int_atan2_384(dy, dx);
-            if (theta < 64 && num_canon < 5200) {
+            if (theta < 64 && num_canon < 5199) {
+                uint8_t r = int_sqrt(r2);
                 canon_px_t *c = &canon_lut[num_canon];
-                c->r      = int_sqrt(r2);
-                c->theta  = (uint8_t)theta;
-                c->is_rim = (uint8_t)(c->r >= RADIUS - 2);
+                c->flat_idx = (uint16_t)((uint16_t)theta * RADIUS + r);
+                c->theta    = (uint8_t)theta;
+                c->is_rim   = (uint8_t)(r >= RADIUS - 2);
                 grid_idx[py][px] = (uint16_t)num_canon;
                 num_canon++;
             }
@@ -195,7 +195,7 @@ __attribute__((noinline)) static void build_polar_lut(void) {
                 uint32_t out_i = (uint32_t)py * SCOPE_W + px;
 
                 if (r2 > RADIUS_SQ) {
-                    dest_map[mode][out_i] = 0xFFFFU;
+                    dest_map[mode][out_i] = 5199U;
                     continue;
                 }
 
@@ -222,7 +222,7 @@ __attribute__((noinline)) static void build_polar_lut(void) {
                         }
                     }
                 }
-                dest_map[mode][out_i] = (idx != 0xFFFFU) ? idx : 0;
+                dest_map[mode][out_i] = (idx != 0xFFFFU) ? idx : 5199U;
             }
         }
     }
@@ -476,43 +476,66 @@ static void render_kaleidoscope(int u_center, int v_center, int angle, int32_t z
 
     int u0 = u_center % (SCR_W * 2);
     if (u0 < 0) u0 += SCR_W * 2;
-    u0 += SCR_W;
+    u0 += SCR_W * 2; /* Even multiple of 2*SCR_W preserves exact non-mirrored orientation */
 
     int v0 = v_center % (SCR_H * 2);
     if (v0 < 0) v0 += SCR_H * 2;
-    v0 += SCR_H;
+    v0 += SCR_H * 2; /* Even multiple of 2*SCR_H preserves exact non-mirrored orientation */
 
     uint8_t rim_col = (sym_mode == 0) ? 255 : (sym_mode == 1) ? 254 : 253;
 
     /* Pass 1: Compute ONLY the active canonical wedge pixels */
+    const int16_t *rad_u_flat = (const int16_t *)rad_u;
+    const int16_t *rad_v_flat = (const int16_t *)rad_v;
     const canon_px_t *c = canon_lut;
     for (int i = 0; i < num_canon; i++, c++) {
         if (c->theta >= max_theta) continue;
         if (c->is_rim) {
             canon_col[i] = rim_col;
         } else {
-            uint16_t tu = wrap_u[u0 + rad_u[c->theta][c->r]];
-            uint32_t tv_off = wrap_v_row[v0 + rad_v[c->theta][c->r]];
+            uint16_t f = c->flat_idx;
+            uint16_t tu = wrap_u[u0 + rad_u_flat[f]];
+            uint32_t tv_off = wrap_v_row[v0 + rad_v_flat[f]];
             canon_col[i] = tex_buf[tv_off + tu];
         }
     }
 
-    /* Pass 2: Scatter to right-hand circular viewport (x = 120..311, y = 24..215) */
+    /* Pass 2: 16-pixel-unrolled 68030 assembly scatter (192x192 = 2,304 x 16 px) */
+    canon_col[5199] = 0;
+    const uint8_t *cc = canon_col;
     const uint16_t *m = dest_map[sym_mode];
     for (int py = 0; py < SCOPE_H; py++) {
         uint8_t *dst = &full_fb[(SCOPE_Y0 + py) * SCR_W + SCOPE_X0];
-        for (int px = 0; px < SCOPE_W; px++, m++, dst++) {
-            uint16_t idx = *m;
-            if (idx != 0xFFFFU) {
-                *dst = canon_col[idx];
-            }
-        }
+        uint16_t blocks = SCOPE_W / 16; /* 12 blocks x 16 px = 192 px */
+        __asm__ volatile (
+            "1:\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
+            "subq.w #1, %2\n\t"
+            "bne.s  1b\n\t"
+            : "+a"(m), "+a"(dst), "+d"(blocks)
+            : "a"(cc)
+            : "d0", "memory", "cc"
+        );
     }
 }
 
 static void present_frame(bool show_hud) {
     xv_prep();
-    xwait_vblank();
     xm_setw(WR_INCR, 0x0001);
 
     if (show_hud) {

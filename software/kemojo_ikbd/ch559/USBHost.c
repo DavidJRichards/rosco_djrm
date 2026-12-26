@@ -633,11 +633,11 @@ void parseHIDDeviceReport(unsigned char __xdata *report, unsigned short length, 
 				DEBUG_OUT("\n");
 			}
 			break;
-			case REPORT_USAGE:
-				if (!isUsageSet){
-					HIDdevice[CurrentDevive].type = data;
-					isUsageSet = 1;
-				}
+                case REPORT_USAGE:
+                if (!isUsageSet || (level == 0 && (data == REPORT_USAGE_MOUSE || data == REPORT_USAGE_KEYBOARD))){
+                    HIDdevice[CurrentDevive].type = data;
+                    isUsageSet = 1;
+                }
 				DEBUG_OUT("Usage ");
 				switch(data)
 				{
@@ -901,12 +901,17 @@ unsigned char initializeRootHubConnection(unsigned char rootHubIndex)
 												if(HIDdevice[hiddevice].connected == 0)break;
 											}
 											DEBUG_OUT("Connected device at position: %i\n", hiddevice);
-											HIDdevice[hiddevice].endPoint = d->bEndpointAddress;
-											HIDdevice[hiddevice].connected = 1;										
-											HIDdevice[hiddevice].interface = currentInterface->bInterfaceNumber;
-											HIDdevice[hiddevice].rootHub = rootHubIndex;
-											DEBUG_OUT("Got endpoint for the HIDdevice 0x%02x\n", HIDdevice[hiddevice].endPoint);
-											getHIDDeviceReport(hiddevice);
+                                            HIDdevice[hiddevice].endPoint = d->bEndpointAddress;
+                                            HIDdevice[hiddevice].connected = 1;
+                                            HIDdevice[hiddevice].interface = currentInterface->bInterfaceNumber;
+                                            HIDdevice[hiddevice].rootHub = rootHubIndex;
+                                            HIDdevice[hiddevice].type = 0;
+                                            if (currentInterface->bInterfaceSubClass == 1) {
+                                                if (currentInterface->bInterfaceProtocol == 1) HIDdevice[hiddevice].type = REPORT_USAGE_KEYBOARD;
+                                                else if (currentInterface->bInterfaceProtocol == 2) HIDdevice[hiddevice].type = REPORT_USAGE_MOUSE;
+                                            }
+                                            DEBUG_OUT("Got endpoint for the HIDdevice 0x%02x\n", HIDdevice[hiddevice].endPoint);
+                                            getHIDDeviceReport(hiddevice);
 										}
 									}
 									break;
