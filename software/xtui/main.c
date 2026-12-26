@@ -195,8 +195,8 @@ static bool copy_sd_file(const char *src_path, const dir_entry_t *ent, const cha
 }
 
 static void run_sd_binary(const char *full_path, const dir_entry_t *ent) {
-    uint8_t *load_addr = (uint8_t *)0x00040000UL;
-    uint32_t max_bytes = 0x00040000UL;
+    uint8_t *load_addr = (uint8_t *)0x00080000UL;
+    uint32_t max_bytes = 0x00080000UL;
     uint32_t total     = 0;
 
     FILE *f = open_sd_file(full_path, "rb");

@@ -1,3 +1,4 @@
+
 #include "xtui_kermit.h"
 #include "xtui.h"
 #include <stdio.h>
@@ -14,26 +15,25 @@
 #define DUART_SRB_REG  ((volatile uint8_t *)0x00F00013UL)
 #define DUART_RHRB_REG ((volatile uint8_t *)0x00F00017UL)
 
-/* Reuse staging area at 0x00040000..0x0007FFFF (256 KB max transfer while xtui runs at 0x00080000) */
-#define KERMIT_STAGE_ADDR 0x00040000UL
-#define KERMIT_MAX_BYTES  0x00040000UL
+/* 1 MB mark: safely above xtui _bss_end (0x0006D0E0) & 0x00080000, well below %sp (0x004FF990) */
+#define KERMIT_STAGE_ADDR 0x00100000UL
+#define KERMIT_MAX_BYTES  0x00100000UL
 
 static UCHAR o_buf[OBUFLEN + 8];
 static UCHAR i_buf[OBUFLEN + 8];
-static struct k_data     kd;
-static struct k_response kresp;
+static struct k_data     k;
+static struct k_response response;
 
-static uint8_t *xfer_base;
-static uint8_t *xfer_cur;
-static uint32_t xfer_rem;
-static bool     xfer_aborted;
+static uint8_t *rx_start_ptr;
+static uint8_t *rx_cur_ptr;
+static bool     rx_aborted;
 
-static int km_rx_byte(void) {
+static int duart_rx_byte(void) {
     while ((*DUART_SRA_REG & 0x01U) == 0) {
         if ((*DUART_SRB_REG & 0x01U) != 0) {
             uint8_t sc = *DUART_RHRB_REG;
-            if (sc == 0x01U) { /* Atari ST IKBD Esc make code */
-                xfer_aborted = true;
+            if (sc == 0x01U) {
+                rx_aborted = true;
                 return -1;
             }
         }
@@ -41,109 +41,135 @@ static int km_rx_byte(void) {
     return (int)(*DUART_RBA_REG);
 }
 
-static void km_tx_byte(uint8_t ch) {
+static void duart_tx_byte(uint8_t ch) {
     while ((*DUART_SRA_REG & 0x04U) == 0) { }
     *DUART_TBA_REG = ch;
 }
 
-static int km_inchk(struct k_data *k) {
-    (void)k;
-    return ((*DUART_SRA_REG & 0x01U) != 0) ? 1 : -1;
+static int inchk(struct k_data *kd) {
+    (void)kd;
+    return -1;
 }
 
-static int km_readpkt(struct k_data *k, UCHAR *p, int len) {
+static int readpkt(struct k_data *kd, UCHAR *p, int len) {
     (void)len;
     int x, n = 0;
     short flag = 0;
     UCHAR c;
 
     while (1) {
-        x = km_rx_byte();
+        x = duart_rx_byte();
         if (x < 0) return -1;
 
-        c = (k->parity) ? (UCHAR)(x & 0x7F) : (UCHAR)(x & 0xFF);
-        if (!flag && c != k->r_soh) continue;
+        c = (kd->parity) ? (UCHAR)(x & 0x7f) : (UCHAR)(x & 0xff);
+        if (!flag && c != kd->r_soh) continue;
 
-        if (c == k->r_soh) {
+        if (c == kd->r_soh) {
             flag = 1;
             continue;
-        } else if (c == k->r_eom || c == '\012') {
+        } else if (c == kd->r_eom || c == '\012') {
             return n;
         } else {
-            if (n++ > k->r_maxlen) return 0;
-            *p++ = (UCHAR)(x & 0xFF);
+            if (n++ > kd->r_maxlen) return 0;
+            *p++ = (UCHAR)(x & 0xff);
         }
     }
 }
 
-static int km_txdata(struct k_data *k, UCHAR *p, int n) {
-    (void)k;
-    for (int i = 0; i < n; i++) km_tx_byte(*p++);
+static int tx_data(struct k_data *kd, UCHAR *p, int n) {
+    (void)kd;
+    for (int i = 0; i < n; i++) duart_tx_byte(*p++);
     return X_OK;
 }
 
-static int km_openfile(struct k_data *k, UCHAR *s, int mode) {
-    (void)k; (void)s; (void)mode;
+static int openfile(struct k_data *kd, UCHAR *s, int mode) {
+    (void)kd; (void)s; (void)mode;
     return X_OK;
 }
 
-static ULONG km_fileinfo(struct k_data *k, UCHAR *filename, UCHAR *buf, int buflen, short *type, short mode) {
-    (void)k; (void)filename; (void)buflen; (void)mode;
+static ULONG fileinfo(struct k_data *kd, UCHAR *filename, UCHAR *buf, int buflen, short *type, short mode) {
+    (void)kd; (void)filename; (void)buflen; (void)mode;
     buf[0] = 0;
-    *type  = 1;
-    return (ULONG)xfer_rem;
-}
-
-static int km_readfile(struct k_data *k) {
-    if (xfer_rem == 0) return -1;
-    uint32_t chunk = (xfer_rem > (uint32_t)k->zinlen) ? (uint32_t)k->zinlen : xfer_rem;
-    memcpy(k->zinbuf, xfer_cur, chunk);
-    xfer_cur += chunk;
-    xfer_rem -= chunk;
-    k->zinptr = k->zinbuf;
-    k->zincnt = (int)chunk - 1;
-    return (int)(*k->zinptr++) & 0xFF;
-}
-
-static int km_writefile(struct k_data *k, UCHAR *s, int n) {
-    (void)k;
-    uint32_t cur_off = (uint32_t)(xfer_cur - xfer_base);
-    if (cur_off + (uint32_t)n > KERMIT_MAX_BYTES) return X_ERROR;
-    memcpy(xfer_cur, s, (size_t)n);
-    xfer_cur += n;
+    *type = 1;
     return X_OK;
 }
 
-static int km_closefile(struct k_data *k, UCHAR c, int mode) {
-    (void)k; (void)c; (void)mode;
+static int readfile(struct k_data *kd) {
+    (void)kd;
+    return -1;
+}
+
+static int writefile(struct k_data *kd, UCHAR *s, int n) {
+    (void)kd;
+    if ((uint32_t)(rx_cur_ptr - rx_start_ptr) + (uint32_t)n > KERMIT_MAX_BYTES) return X_ERROR;
+    memcpy(rx_cur_ptr, s, (size_t)n);
+    rx_cur_ptr += n;
     return X_OK;
 }
 
-static void init_kermit_struct(void) {
-    memset(&kd, 0, sizeof(kd));
-    memset(&kresp, 0, sizeof(kresp));
+static int closefile(struct k_data *kd, UCHAR c, int mode) {
+    (void)kd; (void)c; (void)mode;
+    return X_OK;
+}
 
-    kd.xfermode = 1;
-    kd.remote   = 1;
-    kd.binary   = 1;
-    kd.parity   = 0;
-    kd.bct      = 3;
-    kd.ikeep    = 1;
+/* Verbatim copy of memmon/kermit.c's kermit_receive() */
+static uint32_t kermit_receive(uint32_t dest_addr, char *filename_out, uint32_t max_name_len) {
+    int status, rx_len;
+    uint8_t *inbuf;
+    short r_slot;
 
-    kd.zinbuf   = i_buf;
-    kd.zinlen   = OBUFLEN;
-    kd.obuf     = o_buf;
-    kd.obuflen  = OBUFLEN;
-    kd.xdata    = kd.xdatabuf;
+    rx_start_ptr = (uint8_t *)(uintptr_t)dest_addr;
+    rx_cur_ptr   = rx_start_ptr;
+    if (filename_out && max_name_len > 0) filename_out[0] = '\0';
 
-    kd.rxd      = km_readpkt;
-    kd.txd      = km_txdata;
-    kd.ixd      = km_inchk;
-    kd.openf    = km_openfile;
-    kd.finfo    = km_fileinfo;
-    kd.readf    = km_readfile;
-    kd.writef   = km_writefile;
-    kd.closef   = km_closefile;
+    rx_aborted = false;
+    memset(&k, 0, sizeof(k));
+    memset(&response, 0, sizeof(response));
+
+    k.xfermode = 1;
+    k.remote   = 1;
+    k.binary   = 1;
+    k.parity   = 0;
+    k.bct      = 3;
+    k.ikeep    = 1;
+
+    k.zinbuf   = i_buf;
+    k.zinlen   = OBUFLEN;
+    k.obuf     = o_buf;
+    k.obuflen  = OBUFLEN;
+
+    k.rxd      = readpkt;
+    k.txd      = tx_data;
+    k.ixd      = inchk;
+    k.openf    = openfile;
+    k.finfo    = fileinfo;
+    k.readf    = readfile;
+    k.writef   = writefile;
+    k.closef   = closefile;
+
+    mcBusywait(100000);
+    status = kermit(K_INIT, &k, 0, 0, "", &response);
+    if (status != X_OK) return 0;
+
+    while (status != X_DONE) {
+        inbuf  = getrslot(&k, &r_slot);
+        rx_len = k.rxd(&k, inbuf, P_PKTLEN);
+
+        if (rx_len < 1) {
+            freerslot(&k, r_slot);
+            if (rx_len < 0) return 0;
+        }
+
+        status = kermit(K_RUN, &k, r_slot, rx_len, "", &response);
+        if (status == X_ERROR) return 0;
+    }
+
+    if (filename_out && max_name_len > 1 && response.filename[0] != '\0') {
+        strncpy(filename_out, (const char *)response.filename, max_name_len - 1);
+        filename_out[max_name_len - 1] = '\0';
+    }
+
+    return (uint32_t)(rx_cur_ptr - rx_start_ptr);
 }
 
 static void draw_kermit_banner(const char *title, const char *line1, const char *line2) {
@@ -163,142 +189,106 @@ bool xtui_kermit_get(const char *target_dir) {
 
     while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
 
-    xfer_base    = (uint8_t *)KERMIT_STAGE_ADDR;
-    xfer_cur     = xfer_base;
-    xfer_rem     = 0;
-    xfer_aborted = false;
-
-    init_kermit_struct();
-    mcBusywait(50000);
-
-    int status = kermit(K_INIT, &kd, 0, 0, "", &kresp);
-    if (status != X_OK) {
-        xtui_message_box("Kermit Error", "Kermit K_INIT failed.", "");
+    static char fname[64];
+    uint32_t bytes = kermit_receive(KERMIT_STAGE_ADDR, fname, sizeof(fname));
+    if (bytes == 0 || fname[0] == '\0') {
+        xtui_message_box("Kermit Receive", rx_aborted ? "Transfer aborted." : "Transfer failed or empty.", "");
         return false;
     }
 
-    while (status != X_DONE) {
-        short r_slot = -1;
-        uint8_t *inbuf = getrslot(&kd, &r_slot);
-        int rx_len = kd.rxd(&kd, inbuf, P_PKTLEN);
-        if (rx_len < 1) {
-            if (r_slot >= 0) freerslot(&kd, r_slot);
-            if (rx_len < 0 || xfer_aborted) {
-                xtui_message_box("Kermit Receive", "Transfer aborted.", "");
-                return false;
-            }
-            continue;
-        }
-        status = kermit(K_RUN, &kd, r_slot, rx_len, "", &kresp);
-        if (status == X_ERROR) {
-            xtui_message_box("Kermit Error", "Protocol error during receive.", "");
-            return false;
-        }
-    }
-
-    uint32_t bytes = (uint32_t)(xfer_cur - xfer_base);
-    if (bytes == 0 || kresp.filename[0] == '\0') {
-        xtui_message_box("Kermit Receive", "No file data received.", "");
-        return false;
-    }
-
-    /* Strip host directory components and build destination SD path */
-    const char *raw = (const char *)kresp.filename;
-    const char *base_name = raw;
-    for (const char *p = raw; *p; p++) {
+    const char *base_name = fname;
+    for (const char *p = fname; *p; p++) {
         if (*p == '/' || *p == '\\') base_name = p + 1;
     }
 
-    char dst_path[160];
-    if (strcmp(target_dir, "/") == 0) snprintf(dst_path, sizeof(dst_path), "/%s", base_name);
-    else                              snprintf(dst_path, sizeof(dst_path), "%s/%s", target_dir, base_name);
+    char clean_name[16];
+    int cn = 0;
+    for (int i = 0; base_name[i] != '\0' && cn < 12; i++) {
+        char c = base_name[i];
+        if (c == '~' || c == ' ') continue;
+        clean_name[cn++] = (char)toupper((unsigned char)c);
+    }
+    clean_name[cn] = '\0';
 
-    FILE *fout = fl_fopen(dst_path, "wb");
-    if (!fout && dst_path[0] == '/') fout = fl_fopen(dst_path + 1, "wb");
+    static char dst_path[160];
+    static char orig_dst[160];
+    static char tmp_path[160];
+    static char info[64];
+
+    if (strcmp(target_dir, "/") == 0) {
+        snprintf(dst_path, sizeof(dst_path), "/%s", clean_name);
+        snprintf(orig_dst, sizeof(orig_dst), "/%s", base_name);
+        snprintf(tmp_path, sizeof(tmp_path), "/KERMIT.TMP");
+    } else {
+        snprintf(dst_path, sizeof(dst_path), "%s/%s", target_dir, clean_name);
+        snprintf(orig_dst, sizeof(orig_dst), "%s/%s", target_dir, base_name);
+        snprintf(tmp_path, sizeof(tmp_path), "%s/KERMIT.TMP", target_dir);
+    }
+
+    (void)fl_remove(tmp_path);
+    if (tmp_path[0] == '/') (void)fl_remove(tmp_path + 1);
+
+    FILE *fout = fl_fopen(tmp_path, "wb");
+    if (!fout && tmp_path[0] == '/') fout = fl_fopen(tmp_path + 1, "wb");
     if (!fout) {
-        xtui_message_box("Kermit Save Error", "Cannot open SD file for write:", dst_path);
+        xtui_message_box("Kermit Save Error", "Cannot open temp file:", tmp_path);
         return false;
     }
 
-    int written = fl_fwrite(xfer_base, 1, bytes, fout);
+    const uint8_t *src = (const uint8_t *)KERMIT_STAGE_ADDR;
+    uint32_t written = 0;
+    while (written < bytes) {
+        uint32_t chunk = bytes - written;
+        if (chunk > 4096U) chunk = 4096U;
+        int w = fl_fwrite(src + written, 1, (int)chunk, fout);
+        if (w <= 0) break;
+        written += (uint32_t)w;
+    }
     fl_fclose(fout);
 
-    char info[64];
-    snprintf(info, sizeof(info), "Saved %d bytes:", written);
+    if (written != bytes) {
+        (void)fl_remove(tmp_path);
+        if (tmp_path[0] == '/') (void)fl_remove(tmp_path + 1);
+        xtui_message_box("Kermit Save Error", "Incomplete temp write; kept original:", dst_path);
+        return false;
+    }
+
+    (void)fl_remove(orig_dst);
+    if (orig_dst[0] == '/') (void)fl_remove(orig_dst + 1);
+    (void)fl_remove(dst_path);
+    if (dst_path[0] == '/') (void)fl_remove(dst_path + 1);
+
+    FILE *fdest = fl_fopen(dst_path, "wb");
+    if (!fdest && dst_path[0] == '/') fdest = fl_fopen(dst_path + 1, "wb");
+    if (!fdest) fdest = fl_fopen(orig_dst, "wb");
+    if (!fdest && orig_dst[0] == '/') fdest = fl_fopen(orig_dst + 1, "wb");
+    if (!fdest) {
+        xtui_message_box("Kermit Save Error", "Saved in KERMIT.TMP; cannot open:", dst_path);
+        return false;
+    }
+
+    uint32_t final_written = 0;
+    while (final_written < bytes) {
+        uint32_t chunk = bytes - final_written;
+        if (chunk > 4096U) chunk = 4096U;
+        int w = fl_fwrite(src + final_written, 1, (int)chunk, fdest);
+        if (w <= 0) break;
+        final_written += (uint32_t)w;
+    }
+    fl_fclose(fdest);
+
+    if (final_written == bytes) {
+        (void)fl_remove(tmp_path);
+        if (tmp_path[0] == '/') (void)fl_remove(tmp_path + 1);
+    }
+
+    snprintf(info, sizeof(info), "Saved %lu bytes:", (unsigned long)final_written);
     xtui_message_box("Kermit Receive OK", info, dst_path);
-    return (written == (int)bytes);
+    return (final_written == bytes);
 }
 
 bool xtui_kermit_send(const char *full_path, const char *short_name) {
-    FILE *fin = fl_fopen(full_path, "rb");
-    if (!fin && full_path[0] == '/') fin = fl_fopen(full_path + 1, "rb");
-    if (!fin) {
-        xtui_message_box("Kermit Send Error", "Cannot open source file:", full_path);
-        return false;
-    }
-
-    xfer_base = (uint8_t *)KERMIT_STAGE_ADDR;
-    int n = fl_fread(xfer_base, 1, KERMIT_MAX_BYTES, fin);
-    fl_fclose(fin);
-    if (n <= 0) {
-        xtui_message_box("Kermit Send Error", "Empty or unreadable file:", full_path);
-        return false;
-    }
-
-    xfer_cur     = xfer_base;
-    xfer_rem     = (uint32_t)n;
-    xfer_aborted = false;
-
-    draw_kermit_banner("E-Kermit Send", "Start Kermit receiver on host now...", short_name);
-    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
-
-    const char *base_name = short_name;
-    for (const char *p = short_name; *p; p++) {
-        if (*p == '/' || *p == '\\') base_name = p + 1;
-    }
-
-    init_kermit_struct();
-    kd.remote = 0;
-//    kd.bct    = 1;
-    UCHAR *flist[2];
-    UCHAR fname_buf[64];
-    strncpy((char *)fname_buf, base_name, sizeof(fname_buf) - 1);
-    fname_buf[sizeof(fname_buf) - 1] = '\0';
-    flist[0] = fname_buf;
-    flist[1] = (UCHAR *)0;
-    kd.filelist = flist;
-
-    int status = kermit(K_INIT, &kd, 0, 0, "", &kresp);
-    if (status == X_OK) status = kermit(K_SEND, &kd, 0, 0, "", &kresp);
-    if (status != X_OK) {
-        xtui_message_box("Kermit Send Error", "Kermit K_SEND init failed.", "");
-        return false;
-    }
-
-    while (status != X_DONE) {
-        short r_slot = -1;
-        uint8_t *inbuf = getrslot(&kd, &r_slot);
-        int rx_len = kd.rxd(&kd, inbuf, P_PKTLEN);
-        if (rx_len < 1) {
-            if (r_slot >= 0) freerslot(&kd, r_slot);
-            if (rx_len < 0 || xfer_aborted) {
-                xtui_message_box("Kermit Send", "Transfer aborted.", "");
-                return false;
-            }
-            continue;
-        }
-        status = kermit(K_RUN, &kd, r_slot, rx_len, "", &kresp);
-        if (status == X_ERROR) {
-            const char *emsg = (r_slot >= 0 && kd.ipktinfo[r_slot].dat)
-                               ? (const char *)kd.ipktinfo[r_slot].dat
-                               : "Protocol error during send.";
-            xtui_message_box("Kermit Error", emsg, "");
-            return false;
-        }
-    }
-
-    char info[64];
-    snprintf(info, sizeof(info), "Sent %d bytes:", n);
-    xtui_message_box("Kermit Send OK", info, short_name);
-    return true;
+    (void)full_path; (void)short_name;
+    xtui_message_box("Kermit Send", "Disabled while -DRECVONLY matches memmon.", "");
+    return false;
 }
