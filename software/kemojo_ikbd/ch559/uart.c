@@ -6,6 +6,10 @@
 #include "USBHost.h"
 #include "uart.h"
 
+SBIT(LED,      0x90, 6); /* P1.6: USB HID activity LED */
+SBIT(CAPS_LED, 0x90, 7); /* P1.7: Caps Lock LED */
+static uint8_t __xdata cad_pulse_ms = 0;
+
 uint8_t __xdata uartRxBuff[64];
 uint8_t __xdata rxPos = 0;
 
@@ -148,17 +152,31 @@ static void emit_ikbd_mouse(uint8_t usb_btns, int16_t dx, int16_t dy) {
 }
 
 void tickKeyboardRepeat(void) {
+    /* Hold open-drain /RESET (P1.4) low and light both onboard LEDs (active-high) for 150 ms */
+    if (cad_pulse_ms > 0) {
+        LED      = 1;
+        CAPS_LED = 1;
+        cad_pulse_ms--;
+        if (cad_pulse_ms == 0) {
+            P1_DIR  &= ~(1 << 4);
+            P1      |=  (1 << 4);
+            LED      = 0;
+            CAPS_LED = (kbd_led_mask & 0x02) ? 1 : 0; /* Restore true Caps Lock LED state */
+        }
+        return;
+    }
+
     if (repeat_sc == 0) return;
 
     repeat_timer++;
     if (!repeat_active) {
-        if (repeat_timer >= 2400) { /* ~500 ms initial delay */
+        if (repeat_timer >= 500) { /* Exact 500 ms initial delay */
             repeat_active = 1;
             repeat_timer  = 0;
             tx_kbd(repeat_sc);
         }
     } else {
-        if (repeat_timer >= 200) {  /* ~40 ms repeat rate (~25 cps) */
+        if (repeat_timer >= 40) {  /* Exact 40 ms repeat rate (25 cps) */
             repeat_timer = 0;
             tx_kbd(repeat_sc);
         }
@@ -212,6 +230,16 @@ static void handle_usb_keyboard(const uint8_t __xdata *rep, uint16_t len) {
                 if (prev_keys[i] == k) { was_down = 1; break; }
             }
             if (!was_down) {
+                /* Ctrl (0x11) + Alt/AltGr/GUI (0xCC) + Delete (0x4C or KP . 0x63) */
+                if ((mods & 0x11) && (mods & 0xCC) && (k == 0x4C || k == 0x63)) {
+                    P1          &= ~(1 << 4);
+                    P1_DIR      |=  (1 << 4); /* Pull P1.4 low (open-drain reset) */
+                    cad_pulse_ms = 150;       /* Hold low for 150 ms */
+                    LED          = 1;         /* Immediately light both onboard LEDs */
+                    CAPS_LED     = 1;
+                    continue;                 /* Do not emit DEL keystroke on reset combo */
+                }
+
                 if (k == 0x53) { kbd_led_mask ^= 0x01; led_changed = 1; } /* Num Lock */
                 if (k == 0x39) { kbd_led_mask ^= 0x02; led_changed = 1; } /* Caps Lock */
                 if (k == 0x47) { kbd_led_mask ^= 0x04; led_changed = 1; } /* Scroll Lock */
@@ -232,9 +260,14 @@ static void handle_usb_keyboard(const uint8_t __xdata *rep, uint16_t len) {
     for (i = 0; i < 6; i++) prev_keys[i] = rep[2 + i];
 
     if (led_changed) {
+        CAPS_LED = (kbd_led_mask & 0x02) ? 1 : 0; /* P1.7 active-high onboard Caps Lock LED */
         setHIDKeyboardLEDs(kbd_led_mask);
+        tx_byte(0xF7);
+        tx_byte(kbd_led_mask);
     }
 }
+
+
 #if 1
 static void handle_usb_mouse(const uint8_t __xdata *rep, uint16_t len) {
     uint8_t btns;
