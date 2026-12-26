@@ -7,7 +7,12 @@ DEPLOY_BIN ?= $(PROGRAM).bin
 # Allow machine-specific overrides in local_serial.mk
 -include $(dir $(lastword $(MAKEFILE_LIST)))local_serial.mk
 
-.PHONY: sd rxg go upload term
+.PHONY: sd rxg go upload term xtui_get
+	
+xtui_get: $(DEPLOY_BIN)
+	python3 $(SEND_CMD) $(PORT) "g" 0.2
+	@sleep 0.3
+	kermit -l $(PORT) -b $(BAUD) -s $(DEPLOY_BIN)
 
 sd: $(DEPLOY_BIN)
 	python3 $(SEND_CMD) $(PORT) "rxs" 5
@@ -26,7 +31,7 @@ go: $(DEPLOY_BIN)
 	python3 $(SEND_CMD) $(PORT) "go" 5
 
 upload: $(DEPLOY_BIN)
-	kermit -i -l $(PORT) -b $(BAUD) -s $(DEPLOY_BIN)
+	kermit -l $(PORT) -b $(BAUD) -s $(DEPLOY_BIN)
 
 term:
 	kermit -i -l $(PORT) -b $(BAUD) -c
