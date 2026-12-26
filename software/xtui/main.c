@@ -49,7 +49,10 @@ static dir_pane_t  right_pane = { .path = "/", .count = 0 };
 
 static uint8_t     view_buf[VIEW_BUF_SIZE];
 static uint32_t    view_len = 0;
-static char        view_lines[MAX_VIEW_ROWS][64];
+static char        view_lines[MAX_VIEW_ROWS][256];
+static uint8_t     view_attrs[MAX_VIEW_ROWS];
+static bool        view_is_md = false;
+static int         view_hscroll = 0;
 static int         view_row_count = 0;
 static view_mode_t view_mode = VIEW_DIR;
 static char        active_file[64] = "(None)";
@@ -491,8 +494,216 @@ static void populate_file_info(const char *dir_path, const dir_entry_t *ent) {
     }
 }
 
+/* Read next character from view_buf, translating UTF-8 box-drawing & punctuation to CP437 */
+static uint8_t next_view_cp437(uint32_t *idx) {
+    uint32_t i = *idx;
+    if (i >= view_len) return 0;
+    uint8_t c = view_buf[i++];
+
+    /* UTF-8 3-byte sequences: 0xE2 0x94/0x95 xx (Box Drawing) & 0xE2 0x80 xx (Dashes/Bullets/Quotes) */
+    if (c == 0xE2U && i + 1 < view_len) {
+        uint8_t b1 = view_buf[i];
+        uint8_t b2 = view_buf[i + 1];
+        if (b1 == 0x94U || b1 == 0x95U) {
+            *idx = i + 2;
+            uint16_t code = ((uint16_t)b1 << 8) | b2;
+            switch (code) {
+                case 0x9480U: case 0x9481U: return 0xF4U; /* ─ */
+                case 0x9590U:               return 0xFAU; /* ═ */
+                case 0x9482U: case 0x9483U: return 0xF5U; /* │ */
+                case 0x9591U:               return 0xFBU; /* ║ */
+                case 0x948CU:               return 0xF0U; /* ┌ */
+                case 0x9594U:               return 0xF6U; /* ╔ */
+                case 0x9490U:               return 0xF1U; /* ┐ */
+                case 0x9597U:               return 0xF7U; /* ╗ */
+                case 0x9494U:               return 0xF2U; /* └ */
+                case 0x959AU:               return 0xF8U; /* ╚ */
+                case 0x9498U:               return 0xF3U; /* ┘ */
+                case 0x959DU:               return 0xF9U; /* ╝ */
+                default:                    return '+';   /* ├ ┤ ┬ ┴ ┼ */
+            }
+        }
+        if (b1 == 0x80U) {
+            *idx = i + 2;
+            if (b2 == 0x93U || b2 == 0x94U) return '-';  /* – — */
+            if (b2 == 0x98U || b2 == 0x99U) return '\''; /* ‘ ’ */
+            if (b2 == 0x9CU || b2 == 0x9DU) return '"';  /* “ ” */
+            if (b2 == 0xA2U)                return '*';  /* • */
+            return ' ';
+        }
+    }
+
+    /* Skip remaining UTF-8 continuation bytes */
+    if ((c & 0xC0U) == 0x80U) {
+        *idx = i;
+        return 0;
+    }
+
+    *idx = i;
+    /* Preserve printable ASCII (32..126) and CP437 extended characters (128..254) */
+    if ((c >= 32U && c < 127U) || (c >= 128U && c < 255U)) return c;
+    return ' ';
+}
+
+static void format_md_inline(const char *src, char *dst, int max_w) {
+    int si = 0, di = 0;
+    while (src[si] != '\0' && di < max_w) {
+        if ((src[si] == '*' && src[si + 1] == '*') ||
+            (src[si] == '_' && src[si + 1] == '_')) {
+            si += 2;
+            continue;
+        }
+        if (src[si] == '*' || src[si] == '`') {
+            si++;
+            continue;
+        }
+        if (src[si] == '[') {
+            const char *close_b = strchr(src + si + 1, ']');
+            if (close_b && close_b[1] == '(') {
+                const char *close_p = strchr(close_b + 2, ')');
+                if (close_p) {
+                    const char *p = src + si + 1;
+                    while (p < close_b && di < max_w) {
+                        dst[di++] = *p++;
+                    }
+                    si = (int)(close_p - src) + 1;
+                    continue;
+                }
+            }
+        }
+        dst[di++] = src[si++];
+    }
+    dst[di] = '\0';
+}
+
+/* Word-wrap text into view_lines with first_prefix on line 0 and cont_prefix on wrapped lines */
+static void emit_wrapped_md(const char *text, int text_w, const char *first_prefix,
+                            const char *cont_prefix, uint8_t attr) {
+    int p1_len = (int)strlen(first_prefix);
+    int p2_len = (int)strlen(cont_prefix);
+    int clen   = (int)strlen(text);
+    int pos    = 0;
+    bool first = true;
+
+    if (clen == 0 && view_row_count < MAX_VIEW_ROWS) {
+        snprintf(view_lines[view_row_count], 256, "%s", first_prefix);
+        view_attrs[view_row_count++] = attr;
+        return;
+    }
+
+    while (pos < clen && view_row_count < MAX_VIEW_ROWS) {
+        const char *pfx = first ? first_prefix : cont_prefix;
+        int plen = first ? p1_len : p2_len;
+        int avail = text_w - plen;
+        if (avail < 12) avail = 12;
+
+        int rem  = clen - pos;
+        int take = (rem <= avail) ? rem : avail;
+        if (rem > avail) {
+            int sp = take;
+            while (sp > 6 && text[pos + sp] != ' ') sp--;
+            if (sp > 6) take = sp;
+        }
+
+        char *dst = view_lines[view_row_count];
+        memcpy(dst, pfx, (size_t)plen);
+        memcpy(dst + plen, text + pos, (size_t)take);
+        dst[plen + take] = '\0';
+        view_attrs[view_row_count++] = attr;
+
+        pos += take;
+        while (text[pos] == ' ') pos++;
+        first = false;
+    }
+}
+
+static bool is_md_table_sep(const char *s) {
+    bool has_dash = false;
+    while (*s) {
+        if (*s == '-') has_dash = true;
+        else if (*s != '|' && *s != ':' && *s != ' ') return false;
+        s++;
+    }
+    return has_dash;
+}
+
+static void render_md_table_row(const char *raw_line, char *out_dst, int text_w, bool is_sep) {
+    char cells[8][96];
+    int col_w[8];
+    int ncols = 0;
+    const char *p = raw_line;
+    while (*p == ' ') p++;
+    if (*p == '|') p++;
+
+    while (*p && ncols < 8) {
+        const char *bar = strchr(p, '|');
+        int raw_len = bar ? (int)(bar - p) : (int)strlen(p);
+        int s0 = 0, s1 = raw_len;
+        while (s0 < s1 && p[s0] == ' ') s0++;
+        while (s1 > s0 && p[s1 - 1] == ' ') s1--;
+
+        char tmp[128];
+        int tlen = s1 - s0;
+        if (tlen > 127) tlen = 127;
+        memcpy(tmp, p + s0, (size_t)tlen);
+        tmp[tlen] = '\0';
+
+        format_md_inline(tmp, cells[ncols], 95);
+        int w = (int)strlen(cells[ncols]);
+        if (w < 4) w = 4;
+        col_w[ncols] = w;
+        ncols++;
+        if (!bar) break;
+        p = bar + 1;
+        const char *chk = p;
+        while (*chk == ' ') chk++;
+        if (*chk == '\0') break;
+    }
+
+    if (ncols <= 0) {
+        out_dst[0] = '\0';
+        return;
+    }
+
+    /* Ensure total table width is at least text_w and never exceeds 255 */
+    int total_w = (ncols - 1) * 3;
+    for (int c = 0; c < ncols; c++) total_w += col_w[c];
+    if (total_w < text_w) {
+        col_w[ncols - 1] += (text_w - total_w);
+    }
+
+    int pos = 0;
+    for (int c = 0; c < ncols && pos < 254; c++) {
+        if (c > 0 && pos + 3 <= 254) {
+            if (is_sep) {
+                out_dst[pos++] = '\xC4'; /* ─ */
+                out_dst[pos++] = '\xC5'; /* ┼ */
+                out_dst[pos++] = '\xC4'; /* ─ */
+            } else {
+                out_dst[pos++] = ' ';
+                out_dst[pos++] = '\xB3'; /* │ */
+                out_dst[pos++] = ' ';
+            }
+        }
+        int rem = 254 - pos;
+        int w = (col_w[c] < rem) ? col_w[c] : rem;
+        if (is_sep) {
+            memset(out_dst + pos, '\xC4', (size_t)w);
+            pos += w;
+        } else {
+            int clen = (int)strlen(cells[c]);
+            int copy = (clen < w) ? clen : w;
+            memcpy(out_dst + pos, cells[c], (size_t)copy);
+            if (copy < w) memset(out_dst + pos + copy, ' ', (size_t)(w - copy));
+            pos += w;
+        }
+    }
+    out_dst[pos] = '\0';
+}
+
 static void rebuild_view_lines(int pane_w) {
     view_row_count = 0;
+    view_hscroll = 0;
     int text_w = pane_w - 3;
     if (text_w > 60) text_w = 60;
     if (text_w < 16) text_w = 16;
@@ -500,6 +711,8 @@ static void rebuild_view_lines(int pane_w) {
     if (view_len == 0) {
         strcpy(view_lines[0], "Press [V] for Dual-Dir mode,");
         strcpy(view_lines[1], "or Enter on a file to view.");
+        view_attrs[0] = XTUI_ATTR(XTUI_COL_SILVER, XTUI_COL_BLACK);
+        view_attrs[1] = XTUI_ATTR(XTUI_COL_SILVER, XTUI_COL_BLACK);
         view_row_count = 2;
         return;
     }
@@ -509,20 +722,160 @@ static void rebuild_view_lines(int pane_w) {
         return;
     }
 
+    view_is_md = (has_ext_ci(active_file, "MD") || has_ext_ci(active_file, "MMD"));
+    bool in_code_block = false;
+    bool in_table      = false;
+
     uint32_t i = 0;
     while (i < view_len && view_row_count < MAX_VIEW_ROWS) {
-        char *dst = view_lines[view_row_count++];
-        int col = 0;
-        while (i < view_len && col < text_w) {
-            char c = (char)view_buf[i++];
-            if (c == '\r') {
+        if (!view_is_md) {
+            char *dst = view_lines[view_row_count];
+            view_attrs[view_row_count] = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLACK);
+            view_row_count++;
+            int col = 0;
+            while (i < view_len) {
+                uint8_t raw_b = view_buf[i];
+                if (raw_b == '\r') {
+                    i++;
+                    if (i < view_len && view_buf[i] == '\n') i++;
+                    break;
+                }
+                if (raw_b == '\n') { i++; break; }
+                uint8_t ch = next_view_cp437(&i);
+                if (ch != 0 && col < 254) dst[col++] = (char)ch;
+            }
+            dst[col] = '\0';
+            continue;
+        }
+
+        /* Read one full source line (up to 511 chars) with UTF-8 -> CP437 translation */
+        char raw[512];
+        int rlen = 0;
+        while (i < view_len) {
+            uint8_t raw_b = view_buf[i];
+            if (raw_b == '\r') {
+                i++;
                 if (i < view_len && view_buf[i] == '\n') i++;
                 break;
             }
-            if (c == '\n') break;
-            dst[col++] = (c >= 32 && c < 127) ? c : ' ';
+            if (raw_b == '\n') { i++; break; }
+            uint8_t ch = next_view_cp437(&i);
+            if (ch != 0 && rlen < 510) {
+                raw[rlen++] = (char)ch;
+            }
         }
-        dst[col] = '\0';
+        raw[rlen] = '\0';
+
+        int lead = 0;
+        while (raw[lead] == ' ') lead++;
+
+        /* Fenced code block toggle: ``` */
+        if (strncmp(raw + lead, "```", 3) == 0) {
+            in_code_block = !in_code_block;
+            continue;
+        }
+
+        if (in_code_block) {
+            char *dst = view_lines[view_row_count];
+            view_attrs[view_row_count] = XTUI_ATTR(XTUI_COL_LTGREEN, XTUI_COL_BLACK);
+            view_row_count++;
+            snprintf(dst, 256, "  %s", raw);
+            continue;
+        }
+
+        /* Horizontal rule: --- or *** or ___ */
+        if (rlen - lead >= 3 &&
+            (raw[lead] == '-' || raw[lead] == '*' || raw[lead] == '_')) {
+            char rc = raw[lead];
+            bool all_rule = true;
+            for (int k = lead; k < rlen; k++) {
+                if (raw[k] != rc && raw[k] != ' ') { all_rule = false; break; }
+            }
+            if (all_rule) {
+                char *dst = view_lines[view_row_count];
+                view_attrs[view_row_count] = XTUI_ATTR(XTUI_COL_GRAY, XTUI_COL_BLACK);
+                view_row_count++;
+                memset(dst, '\xC4', (size_t)text_w);
+                dst[text_w] = '\0';
+                continue;
+            }
+        }
+
+        /* Headings: # H1, ## H2, ### H3+ */
+        if (raw[lead] == '#') {
+            int lvl = 0;
+            while (raw[lead + lvl] == '#') lvl++;
+            if (raw[lead + lvl] == ' ' || raw[lead + lvl] == '\0') {
+                int hstart = lead + lvl;
+                while (raw[hstart] == ' ') hstart++;
+                char clean[128];
+                format_md_inline(raw + hstart, clean, text_w);
+
+                uint8_t hattr = (lvl == 1) ? XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLACK) :
+                                (lvl == 2) ? XTUI_ATTR(XTUI_COL_LTCYAN, XTUI_COL_BLACK) :
+                                             XTUI_ATTR(XTUI_COL_LTGREEN, XTUI_COL_BLACK);
+                strncpy(view_lines[view_row_count], clean, (size_t)text_w);
+                view_lines[view_row_count][text_w] = '\0';
+                view_attrs[view_row_count] = hattr;
+                view_row_count++;
+
+                if ((lvl == 1 || lvl == 2) && view_row_count < MAX_VIEW_ROWS) {
+                    int ulen = (int)strlen(clean);
+                    if (ulen > text_w) ulen = text_w;
+                    char uline[128];
+                    memset(uline, (lvl == 1) ? '=' : '-', (size_t)ulen);
+                    uline[ulen] = '\0';
+                    strcpy(view_lines[view_row_count], uline);
+                    view_attrs[view_row_count] = XTUI_ATTR(XTUI_COL_GRAY, XTUI_COL_BLACK);
+                    view_row_count++;
+                }
+                continue;
+            }
+        }
+
+        /* Blockquotes: > text (wrapped with vertical CP437 bar) */
+        if (raw[lead] == '>' && (raw[lead + 1] == ' ' || raw[lead + 1] == '\0')) {
+            char clean[480];
+            format_md_inline(raw + lead + (raw[lead + 1] == ' ' ? 2 : 1), clean, sizeof(clean) - 1);
+            emit_wrapped_md(clean, text_w, "\xB3 ", "\xB3 ", XTUI_ATTR(XTUI_COL_CYAN, XTUI_COL_BLACK));
+            continue;
+        }
+
+        /* Bullet lists: - item, * item, + item (wrapped with hanging indent) */
+        if ((raw[lead] == '-' || raw[lead] == '*' || raw[lead] == '+') && raw[lead + 1] == ' ') {
+            char clean[480];
+            format_md_inline(raw + lead + 2, clean, sizeof(clean) - 1);
+            emit_wrapped_md(clean, text_w, "  * ", "    ", XTUI_ATTR(XTUI_COL_SILVER, XTUI_COL_BLACK));
+            continue;
+        }
+
+        /* Markdown pipe tables: | Col1 | Col2 | */
+        if (raw[lead] == '|' && strchr(raw + lead + 1, '|') != NULL) {
+            bool is_sep = is_md_table_sep(raw + lead);
+            render_md_table_row(raw + lead, view_lines[view_row_count], text_w, is_sep);
+            if (is_sep) {
+                view_attrs[view_row_count] = XTUI_ATTR(XTUI_COL_GRAY, XTUI_COL_BLACK);
+            } else if (!in_table) {
+                view_attrs[view_row_count] = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLACK);
+            } else {
+                view_attrs[view_row_count] = XTUI_ATTR(XTUI_COL_SILVER, XTUI_COL_BLACK);
+            }
+            view_row_count++;
+            in_table = true;
+            continue;
+        }
+        in_table = false;
+
+        /* Regular paragraph line */
+        char clean[480];
+        format_md_inline(raw, clean, sizeof(clean) - 1);
+        if (clean[0] == '\0') {
+            view_lines[view_row_count][0] = '\0';
+            view_attrs[view_row_count] = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLACK);
+            view_row_count++;
+            continue;
+        }
+        emit_wrapped_md(clean, text_w, "", "", XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLACK));
     }
 }
 
@@ -607,8 +960,13 @@ static void right_row_cb(int index, char *out_buf, int max_len, uint8_t *out_att
     }
 
     *out_attr = (view_mode == VIEW_INFO) ? XTUI_ATTR(XTUI_COL_LTCYAN, XTUI_COL_BLACK)
-                                         : XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLACK);
-    snprintf(out_buf, (size_t)max_len + 1, "%s", view_lines[index]);
+                                         : view_attrs[index];
+    const char *line = view_lines[index];
+    int len = (int)strlen(line);
+    if (view_hscroll > 0) {
+        line = (view_hscroll < len) ? (line + view_hscroll) : "";
+    }
+    snprintf(out_buf, (size_t)max_len + 1, "%s", line);
 }
 
 static void navigate_dir(dir_pane_t *dp, xtui_list_t *lst, const char *subdir) {
@@ -668,9 +1026,10 @@ void kmain(void) {
         bool right_is_dir = (view_mode == VIEW_DIR);
         right_list.title = right_is_dir ? right_pane.path : active_file;
 
-        const char *mode_tag = (view_mode == VIEW_DIR)  ? "DIR" :
-                               (view_mode == VIEW_HEX)  ? "HEX" :
-                               (view_mode == VIEW_INFO) ? "INF" : "TXT";
+	const char *mode_tag = (view_mode == VIEW_DIR)  ? "DIR" :
+	                       (view_mode == VIEW_HEX)  ? "HEX" :
+	                       (view_mode == VIEW_INFO) ? "INF" :
+	                       (view_is_md)             ? "MD " : "TXT";
 
         xtui_fill_rect(0, 0, cols, 1, ' ', XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
 	xtui_puts_clipped(1, 0, cols - 2,
@@ -688,9 +1047,9 @@ void kmain(void) {
         }
         xtui_puts_clipped(1, rows - 1, cols - 2, status, XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE));
 
-        xtui_list_draw(&left_list);
-        xtui_list_draw(&right_list);
-        xtui_refresh();
+	xtui_list_draw(&left_list);
+	xtui_list_draw(&right_list);
+	xtui_refresh();
 
         xtui_event_t ev;
         while (!xtui_poll_event(&ev)) {
@@ -720,6 +1079,13 @@ void kmain(void) {
                 left_list.focused = true; right_list.focused = false;
             } else {
                 left_list.focused = false; right_list.focused = true;
+            }
+        } else if (right_list.focused && !right_is_dir && view_mode != VIEW_HEX &&
+               (ev.type == EV_KEY_LEFT || ev.type == EV_KEY_RIGHT)) {
+            if (ev.type == EV_KEY_LEFT) {
+                view_hscroll = (view_hscroll >= 4) ? (view_hscroll - 4) : 0;
+            } else if (view_hscroll < 208) {
+                view_hscroll += 4;
             }
         } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'v' || ev.ch == 'V')) {
             if (view_mode == VIEW_DIR) {

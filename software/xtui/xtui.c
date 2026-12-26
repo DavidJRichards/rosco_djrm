@@ -175,7 +175,11 @@ void xtui_clear(uint8_t attr) {
 
 void xtui_putc(int x, int y, char ch, uint8_t attr) {
     if (x < 0 || y < 0 || x >= (int)scr_cols || y >= (int)scr_rows) return;
-    cur_buf[y][x].ch   = ch;
+    uint8_t uc = (uint8_t)ch;
+    if (!((uc >= 0x20U && uc <= 0x7EU) || (uc >= 0xF0U && uc <= 0xFDU))) {
+        uc = ' ';
+    }
+    cur_buf[y][x].ch   = (char)uc;
     cur_buf[y][x].attr = attr;
 }
 
