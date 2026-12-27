@@ -80,3 +80,5 @@ software/docs/
 **/docs/
 local_serial.mk
 dist/
+firmware
+xra
