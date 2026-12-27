@@ -25,7 +25,23 @@ apps: lib
 	$(MAKE) -C xtui
 	$(MAKE) -C sdtest
 
-release: all
+stage: all
+	rm -rf $(SD_DIR)
+	mkdir -p $(SD_DIR)
+	cp -f kemojo_ikbd/roscode1.bin       $(SD_DIR)/ROSCODE1.BIN
+	cp -f memmon/memmon.bin             $(SD_DIR)/MEMMON.BIN
+	cp -f memmon/memmon_rom.bin         $(SD_DIR)/MEMMON_R.BIN
+	cp -f flash_memmon/flash_memmon.bin $(SD_DIR)/FLASHMEM.BIN
+	cp -f mouse_demo/mouse_demo.bin     $(SD_DIR)/MOUSEDEM.BIN
+	cp -f tetris/tetris.bin             $(SD_DIR)/TETRIS.BIN
+	cp -f sound_test/sound_test.bin     $(SD_DIR)/SNDTEST.BIN
+	cp -f kaleido/kaleido.bin           $(SD_DIR)/KALEIDO.BIN
+	cp -f xclock/xclock.bin             $(SD_DIR)/XCLOCK.BIN
+	cp -f xtui/xtui.bin                 $(SD_DIR)/XTUI.BIN
+	cp -f sdtest/sdtest.bin             $(SD_DIR)/SDTEST.BIN
+	@echo "Staged SD card files in $(SD_DIR)/"
+
+
 release: all
 	@if [ -n "$$(git status --porcelain --untracked-files=no)" ]; then \
 		echo "ERROR: Uncommitted changes detected. Commit your changes before running 'make release'."; \

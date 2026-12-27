@@ -8,6 +8,8 @@
 #include "cdefs.h"
 #include "kermit.h"
 
+extern uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *dst, uint32_t max_bytes);
+
 #define DUART_SRA_REG  ((volatile uint8_t *)0x00F00003UL)
 #define DUART_RBA_REG  ((volatile uint8_t *)0x00F00007UL)
 #define DUART_TBA_REG  ((volatile uint8_t *)0x00F00007UL)
@@ -60,16 +62,16 @@ static void update_progress(uint32_t add_bytes) {
 
     while (prog_bytes >= prog_next_tick) {
         prog_next_tick += 4096UL;
-        if (prog_dots < 34U) prog_dots++;
+        if (prog_dots < 28U) prog_dots++;
     }
 
-    int w = 54, h = 7;
+    int w = 44, h = 7;
     int x = ((int)xtui_cols() - w) / 2;
     int y = ((int)xtui_rows() - h) / 2;
 
-    char bar[52];
+    char bar[44];
     int pos = snprintf(bar, sizeof(bar), "%s %3luK ", prog_label, (unsigned long)(prog_bytes >> 10));
-    for (uint8_t d = 0; d < prog_dots && pos < 50; d++) {
+    for (uint8_t d = 0; d < prog_dots && pos < (w - 4); d++) {
         bar[pos++] = '.';
     }
     bar[pos] = '\0';
@@ -311,19 +313,27 @@ static ULONG tx_fileinfo(struct k_data *kd, UCHAR *filename, UCHAR *buf, int buf
     return (ULONG)tx_rem_bytes;
 }
 
-bool xtui_kermit_send(const char *full_path, const char *short_name) {
+extern uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *dst, uint32_t max_bytes);
+
+extern uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *dst, uint32_t max_bytes);
+
+bool xtui_kermit_send(const char *full_path, const char *short_name, uint32_t cluster, uint32_t file_size) {
+    draw_kermit_banner("E-Kermit Send", "Reading file from SD card...", short_name);
+
+    uint8_t *stage = (uint8_t *)KERMIT_STAGE_ADDR;
+    int n = 0;
     FILE *fin = fl_fopen(full_path, "rb");
     if (!fin && full_path[0] == '/') fin = fl_fopen(full_path + 1, "rb");
-    if (!fin) {
+    if (fin) {
+        n = fl_fread(stage, 1, KERMIT_MAX_BYTES, fin);
+        fl_fclose(fin);
+    } else if (file_size > 0 && cluster != 0) {
+        n = (int)read_by_cluster(cluster, file_size, stage, KERMIT_MAX_BYTES);
+    } else {
         xtui_message_box("Kermit Send Error", "Cannot open source file:", full_path);
         return false;
     }
 
-    draw_kermit_banner("E-Kermit Send", "Reading file from SD card...", short_name);
-
-    uint8_t *stage = (uint8_t *)KERMIT_STAGE_ADDR;
-    int n = fl_fread(stage, 1, KERMIT_MAX_BYTES, fin);
-    fl_fclose(fin);
     if (n <= 0) {
         xtui_message_box("Kermit Send Error", "Empty or unreadable file:", full_path);
         return false;

@@ -8,11 +8,14 @@ DEPLOY_BIN ?= $(PROGRAM).bin
 -include $(dir $(lastword $(MAKEFILE_LIST)))local_serial.mk
 
 .PHONY: sd rxg go upload term xtui_get
-	
+
 xtui_get: $(DEPLOY_BIN)
 	python3 $(SEND_CMD) $(PORT) "g" 0.2
 	@sleep 0.3
-	kermit -i -l $(PORT) -b $(BAUD) -C "set file names literal, send $(DEPLOY_BIN), exit"
+	kermit -i -l $(PORT) -b $(BAUD) -C "set carrier-watch off, set flow none, set send packet-length 4095, set file names literal, send $(DEPLOY_BIN), exit"
+
+xtui_put:
+	kermit -i -l $(PORT) -b $(BAUD) -C "set carrier-watch off, set flow none, set file collision overwrite, receive, exit"
 
 xtui_get_: $(DEPLOY_BIN)
 	python3 $(SEND_CMD) $(PORT) "g" 0.2

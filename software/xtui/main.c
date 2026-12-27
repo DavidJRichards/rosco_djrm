@@ -100,7 +100,7 @@ static int xtui_media_read(uint32_t sector, uint8_t *buffer, uint32_t sector_cou
     return 1;
 }
 
-static uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *dst, uint32_t max_bytes) {
+uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *dst, uint32_t max_bytes) {
     if (!xtui_fs_ready) {
         memset(&xtui_fs, 0, sizeof(xtui_fs));
         xtui_fs.disk_io.read_media = xtui_media_read;
@@ -1304,7 +1304,7 @@ void kmain(void) {
         const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
         char path[160];
         build_child_path(path, sizeof(path), src_dp->path, sel->name);
-        (void)xtui_kermit_send(path, sel->name);
+	(void)xtui_kermit_send(path, sel->name, sel->cluster, sel->size);
     }
         } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'x' || ev.ch == 'X')) {
             if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
