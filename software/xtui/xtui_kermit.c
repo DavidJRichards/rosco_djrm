@@ -1,4 +1,3 @@
-
 #include "xtui_kermit.h"
 #include "xtui.h"
 #include <stdio.h>
@@ -27,15 +26,67 @@ static struct k_response response;
 static uint8_t *rx_start_ptr;
 static uint8_t *rx_cur_ptr;
 static bool     rx_aborted;
+static uint8_t  prev_ikbd_b;
+
+static uint32_t prog_bytes;
+static uint32_t prog_next_tick;
+static uint8_t  prog_dots;
+static char     prog_label[24];
+
+static void draw_kermit_banner(const char *title, const char *line1, const char *line2) {
+    int w = 44, h = 7;
+    int x = ((int)xtui_cols() - w) / 2;
+    int y = ((int)xtui_rows() - h) / 2;
+    uint8_t attr = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE);
+    xtui_fill_rect(x, y, w, h, ' ', attr);
+    xtui_draw_box(x, y, w, h, true, title, attr);
+    if (line1) xtui_puts_clipped(x + 2, y + 2, w - 4, line1, attr);
+    if (line2) xtui_puts_clipped(x + 2, y + 3, w - 4, line2, attr);
+    xtui_puts_clipped(x + 2, y + 4, w - 4, "", XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLUE));
+    xtui_refresh();
+}
+
+static void reset_progress(const char *label) {
+    prog_bytes     = 0;
+    prog_next_tick = 4096UL;
+    prog_dots      = 0;
+    strncpy(prog_label, label, sizeof(prog_label) - 1);
+    prog_label[sizeof(prog_label) - 1] = '\0';
+}
+
+static void update_progress(uint32_t add_bytes) {
+    prog_bytes += add_bytes;
+    if (prog_bytes < prog_next_tick) return;
+
+    while (prog_bytes >= prog_next_tick) {
+        prog_next_tick += 4096UL;
+        if (prog_dots < 34U) prog_dots++;
+    }
+
+    int w = 54, h = 7;
+    int x = ((int)xtui_cols() - w) / 2;
+    int y = ((int)xtui_rows() - h) / 2;
+
+    char bar[52];
+    int pos = snprintf(bar, sizeof(bar), "%s %3luK ", prog_label, (unsigned long)(prog_bytes >> 10));
+    for (uint8_t d = 0; d < prog_dots && pos < 50; d++) {
+        bar[pos++] = '.';
+    }
+    bar[pos] = '\0';
+
+    xtui_puts_clipped(x + 2, y + 4, w - 4, bar, XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLUE));
+    xtui_refresh();
+}
 
 static int duart_rx_byte(void) {
     while ((*DUART_SRA_REG & 0x01U) == 0) {
         if ((*DUART_SRB_REG & 0x01U) != 0) {
-            uint8_t sc = *DUART_RHRB_REG;
-            if (sc == 0x01U) {
+            uint8_t b = *DUART_RHRB_REG;
+            if (prev_ikbd_b == 0xF6U && b == 0x01U) {
                 rx_aborted = true;
                 return -1;
             }
+            prev_ikbd_b = b;
         }
     }
     return (int)(*DUART_RBA_REG);
@@ -104,6 +155,7 @@ static int writefile(struct k_data *kd, UCHAR *s, int n) {
     if ((uint32_t)(rx_cur_ptr - rx_start_ptr) + (uint32_t)n > KERMIT_MAX_BYTES) return X_ERROR;
     memcpy(rx_cur_ptr, s, (size_t)n);
     rx_cur_ptr += n;
+    update_progress((uint32_t)n);
     return X_OK;
 }
 
@@ -112,7 +164,6 @@ static int closefile(struct k_data *kd, UCHAR c, int mode) {
     return X_OK;
 }
 
-/* Verbatim copy of memmon/kermit.c's kermit_receive() */
 static uint32_t kermit_receive(uint32_t dest_addr, char *filename_out, uint32_t max_name_len) {
     int status, rx_len;
     uint8_t *inbuf;
@@ -122,7 +173,10 @@ static uint32_t kermit_receive(uint32_t dest_addr, char *filename_out, uint32_t 
     rx_cur_ptr   = rx_start_ptr;
     if (filename_out && max_name_len > 0) filename_out[0] = '\0';
 
-    rx_aborted = false;
+    rx_aborted  = false;
+    prev_ikbd_b = 0;
+    reset_progress("RX");
+
     memset(&k, 0, sizeof(k));
     memset(&response, 0, sizeof(response));
 
@@ -172,18 +226,6 @@ static uint32_t kermit_receive(uint32_t dest_addr, char *filename_out, uint32_t 
     return (uint32_t)(rx_cur_ptr - rx_start_ptr);
 }
 
-static void draw_kermit_banner(const char *title, const char *line1, const char *line2) {
-    int w = 52, h = 6;
-    int x = ((int)xtui_cols() - w) / 2;
-    int y = ((int)xtui_rows() - h) / 2;
-    uint8_t attr = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE);
-    xtui_fill_rect(x, y, w, h, ' ', attr);
-    xtui_draw_box(x, y, w, h, true, title, attr);
-    if (line1) xtui_puts_clipped(x + 2, y + 2, w - 4, line1, attr);
-    if (line2) xtui_puts_clipped(x + 2, y + 3, w - 4, line2, attr);
-    xtui_refresh();
-}
-
 bool xtui_kermit_get(const char *target_dir) {
     draw_kermit_banner("E-Kermit Receive", "Send file from host now (115200 8N1)...", "Press [Esc] on IKBD to abort");
 
@@ -201,94 +243,169 @@ bool xtui_kermit_get(const char *target_dir) {
         if (*p == '/' || *p == '\\') base_name = p + 1;
     }
 
-    char clean_name[16];
+    char clean_name[64];
     int cn = 0;
-    for (int i = 0; base_name[i] != '\0' && cn < 12; i++) {
+    for (int i = 0; base_name[i] != '\0' && cn < 63; i++) {
         char c = base_name[i];
         if (c == '~' || c == ' ') continue;
-        clean_name[cn++] = (char)toupper((unsigned char)c);
+        clean_name[cn++] = c;
     }
     clean_name[cn] = '\0';
 
     static char dst_path[160];
-    static char orig_dst[160];
-    static char tmp_path[160];
     static char info[64];
+    if (strcmp(target_dir, "/") == 0) snprintf(dst_path, sizeof(dst_path), "/%s", clean_name);
+    else                              snprintf(dst_path, sizeof(dst_path), "%s/%s", target_dir, clean_name);
 
-    if (strcmp(target_dir, "/") == 0) {
-        snprintf(dst_path, sizeof(dst_path), "/%s", clean_name);
-        snprintf(orig_dst, sizeof(orig_dst), "/%s", base_name);
-        snprintf(tmp_path, sizeof(tmp_path), "/KERMIT.TMP");
-    } else {
-        snprintf(dst_path, sizeof(dst_path), "%s/%s", target_dir, clean_name);
-        snprintf(orig_dst, sizeof(orig_dst), "%s/%s", target_dir, base_name);
-        snprintf(tmp_path, sizeof(tmp_path), "%s/KERMIT.TMP", target_dir);
-    }
+    snprintf(info, sizeof(info), "Saving %lu bytes to SD card...", (unsigned long)bytes);
+    draw_kermit_banner("E-Kermit Save", info, dst_path);
 
-    (void)fl_remove(tmp_path);
-    if (tmp_path[0] == '/') (void)fl_remove(tmp_path + 1);
-
-    FILE *fout = fl_fopen(tmp_path, "wb");
-    if (!fout && tmp_path[0] == '/') fout = fl_fopen(tmp_path + 1, "wb");
-    if (!fout) {
-        xtui_message_box("Kermit Save Error", "Cannot open temp file:", tmp_path);
-        return false;
-    }
-
-    const uint8_t *src = (const uint8_t *)KERMIT_STAGE_ADDR;
-    uint32_t written = 0;
-    while (written < bytes) {
-        uint32_t chunk = bytes - written;
-        if (chunk > 4096U) chunk = 4096U;
-        int w = fl_fwrite(src + written, 1, (int)chunk, fout);
-        if (w <= 0) break;
-        written += (uint32_t)w;
-    }
-    fl_fclose(fout);
-
-    if (written != bytes) {
-        (void)fl_remove(tmp_path);
-        if (tmp_path[0] == '/') (void)fl_remove(tmp_path + 1);
-        xtui_message_box("Kermit Save Error", "Incomplete temp write; kept original:", dst_path);
-        return false;
-    }
-
-    (void)fl_remove(orig_dst);
-    if (orig_dst[0] == '/') (void)fl_remove(orig_dst + 1);
+    /* Remove existing target first, then write in a single fast fl_fwrite() pass */
     (void)fl_remove(dst_path);
     if (dst_path[0] == '/') (void)fl_remove(dst_path + 1);
 
     FILE *fdest = fl_fopen(dst_path, "wb");
     if (!fdest && dst_path[0] == '/') fdest = fl_fopen(dst_path + 1, "wb");
-    if (!fdest) fdest = fl_fopen(orig_dst, "wb");
-    if (!fdest && orig_dst[0] == '/') fdest = fl_fopen(orig_dst + 1, "wb");
     if (!fdest) {
-        xtui_message_box("Kermit Save Error", "Saved in KERMIT.TMP; cannot open:", dst_path);
+        xtui_message_box("Kermit Save Error", "Cannot open SD file for write:", dst_path);
         return false;
     }
 
+    reset_progress("SD");
+    const uint8_t *src = (const uint8_t *)KERMIT_STAGE_ADDR;
     uint32_t final_written = 0;
     while (final_written < bytes) {
         uint32_t chunk = bytes - final_written;
-        if (chunk > 4096U) chunk = 4096U;
+        if (chunk > 8192U) chunk = 8192U;
         int w = fl_fwrite(src + final_written, 1, (int)chunk, fdest);
         if (w <= 0) break;
         final_written += (uint32_t)w;
+        update_progress((uint32_t)w);
     }
     fl_fclose(fdest);
-
-    if (final_written == bytes) {
-        (void)fl_remove(tmp_path);
-        if (tmp_path[0] == '/') (void)fl_remove(tmp_path + 1);
-    }
 
     snprintf(info, sizeof(info), "Saved %lu bytes:", (unsigned long)final_written);
     xtui_message_box("Kermit Receive OK", info, dst_path);
     return (final_written == bytes);
 }
 
+static uint8_t *tx_cur_ptr;
+static uint32_t tx_rem_bytes;
+
+static int tx_readfile(struct k_data *kd) {
+    if (tx_rem_bytes == 0) return -1;
+    uint32_t chunk = (tx_rem_bytes > (uint32_t)kd->zinlen) ? (uint32_t)kd->zinlen : tx_rem_bytes;
+    memcpy(kd->zinbuf, tx_cur_ptr, chunk);
+    tx_cur_ptr   += chunk;
+    tx_rem_bytes -= chunk;
+    update_progress(chunk);
+    kd->zinptr = kd->zinbuf;
+    kd->zincnt = (int)chunk - 1;
+    return (int)(*kd->zinptr++) & 0xFF;
+}
+
+static ULONG tx_fileinfo(struct k_data *kd, UCHAR *filename, UCHAR *buf, int buflen, short *type, short mode) {
+    (void)kd; (void)filename; (void)buflen; (void)mode;
+    buf[0] = 0;
+    *type  = 1;
+    return (ULONG)tx_rem_bytes;
+}
+
 bool xtui_kermit_send(const char *full_path, const char *short_name) {
-    (void)full_path; (void)short_name;
-    xtui_message_box("Kermit Send", "Disabled while -DRECVONLY matches memmon.", "");
-    return false;
+    FILE *fin = fl_fopen(full_path, "rb");
+    if (!fin && full_path[0] == '/') fin = fl_fopen(full_path + 1, "rb");
+    if (!fin) {
+        xtui_message_box("Kermit Send Error", "Cannot open source file:", full_path);
+        return false;
+    }
+
+    draw_kermit_banner("E-Kermit Send", "Reading file from SD card...", short_name);
+
+    uint8_t *stage = (uint8_t *)KERMIT_STAGE_ADDR;
+    int n = fl_fread(stage, 1, KERMIT_MAX_BYTES, fin);
+    fl_fclose(fin);
+    if (n <= 0) {
+        xtui_message_box("Kermit Send Error", "Empty or unreadable file:", full_path);
+        return false;
+    }
+
+    tx_cur_ptr   = stage;
+    tx_rem_bytes = (uint32_t)n;
+    rx_aborted   = false;
+    prev_ikbd_b  = 0;
+    reset_progress("TX");
+
+    draw_kermit_banner("E-Kermit Send", "Start Kermit receiver on host now...", short_name);
+    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+
+    const char *base_name = short_name;
+    for (const char *p = short_name; *p; p++) {
+        if (*p == '/' || *p == '\\') base_name = p + 1;
+    }
+
+    memset(&k, 0, sizeof(k));
+    memset(&response, 0, sizeof(response));
+
+    k.xfermode = 1;
+    k.remote   = 0;
+    k.binary   = 1;
+    k.parity   = 0;
+    k.bct      = 3;
+    k.ikeep    = 1;
+
+    k.zinbuf   = i_buf;
+    k.zinlen   = OBUFLEN;
+    k.obuf     = o_buf;
+    k.obuflen  = OBUFLEN;
+
+    k.rxd      = readpkt;
+    k.txd      = tx_data;
+    k.ixd      = inchk;
+    k.openf    = openfile;
+    k.finfo    = tx_fileinfo;
+    k.readf    = tx_readfile;
+    k.writef   = writefile;
+    k.closef   = closefile;
+
+    UCHAR *flist[2];
+    static UCHAR fname_buf[64];
+    strncpy((char *)fname_buf, base_name, sizeof(fname_buf) - 1);
+    fname_buf[sizeof(fname_buf) - 1] = '\0';
+    flist[0] = fname_buf;
+    flist[1] = (UCHAR *)0;
+    k.filelist = flist;
+
+    int status = kermit(K_INIT, &k, 0, 0, "", &response);
+    if (status == X_OK) status = kermit(K_SEND, &k, 0, 0, "", &response);
+    if (status != X_OK) {
+        xtui_message_box("Kermit Send Error", "Kermit K_SEND init failed.", "");
+        return false;
+    }
+
+    short r_slot = 0;
+    while (status != X_DONE) {
+        uint8_t *inbuf = getrslot(&k, &r_slot);
+        if (!inbuf) {
+            xtui_message_box("Kermit Send Error", "No receive slot available.", "");
+            return false;
+        }
+        int rx_len = k.rxd(&k, inbuf, P_PKTLEN);
+        if (rx_len < 1) {
+            freerslot(&k, r_slot);
+            if (rx_len < 0 || rx_aborted) {
+                xtui_message_box("Kermit Send", "Transfer aborted.", "");
+                return false;
+            }
+        }
+        status = kermit(K_RUN, &k, r_slot, rx_len, "", &response);
+        if (status == X_ERROR) {
+            xtui_message_box("Kermit Send Error", "Protocol error during send.", "");
+            return false;
+        }
+    }
+
+    static char info[64];
+    snprintf(info, sizeof(info), "Sent %d bytes:", n);
+    xtui_message_box("Kermit Send OK", info, short_name);
+    return true;
 }
