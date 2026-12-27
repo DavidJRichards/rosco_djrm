@@ -195,8 +195,9 @@ static bool copy_sd_file(const char *src_path, const dir_entry_t *ent, const cha
 }
 
 static void run_sd_binary(const char *full_path, const dir_entry_t *ent) {
-    uint8_t *load_addr = (uint8_t *)0x00080000UL;
-    uint32_t max_bytes = 0x00080000UL;
+        uint8_t *load_addr = (uint8_t *)XTUI_STAGE_ADDR;
+        uint32_t max_bytes = XTUI_STAGE_MAX_BYTES;
+	
     uint32_t total     = 0;
 
     FILE *f = open_sd_file(full_path, "rb");
@@ -220,19 +221,7 @@ static void run_sd_binary(const char *full_path, const dir_entry_t *ent) {
 
     bool was_60 = (xtui_rows() == 60);
     xtui_shutdown();
-
     launch_and_return(load_addr);
-
-    while (mcCheckchar()) {
-        (void)mcReadchar();
-    }
-    printf("\033c");
-    if (was_60) {
-        printf("\033)\033[2J\033[H");
-    }
-    sd_inited     = false;
-    xtui_fs_ready = false;
-    xtui_init();
 }
 
 static void view_xra_fullscreen(const char *full_path) {

@@ -17,8 +17,8 @@ extern uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *d
 #define DUART_RHRB_REG ((volatile uint8_t *)0x00F00017UL)
 
 /* 1 MB mark: safely above xtui _bss_end (0x0006D0E0) & 0x00080000, well below %sp (0x004FF990) */
-#define KERMIT_STAGE_ADDR 0x00100000UL
-#define KERMIT_MAX_BYTES  0x00100000UL
+#define KERMIT_STAGE_ADDR XTUI_STAGE_ADDR
+#define KERMIT_MAX_BYTES  XTUI_STAGE_MAX_BYTES
 
 static UCHAR o_buf[OBUFLEN + 8];
 static UCHAR i_buf[OBUFLEN + 8];

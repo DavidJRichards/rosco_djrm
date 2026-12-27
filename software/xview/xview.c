@@ -36,11 +36,11 @@ static bool has_raw_extension(const char *name) {
 }
 
 static int scan_raw_files(void) {
+    static FL_DIR dirstat;
+    static struct fs_dir_ent dirent;
     int count = 0;
-    FL_DIR dirstat;
 
     if (fl_opendir("/", &dirstat)) {
-        struct fs_dir_ent dirent;
         while (fl_readdir(&dirstat, &dirent) == 0 && count < MAX_FILES) {
             if (!dirent.is_dir && has_raw_extension(dirent.filename)) {
                 snprintf(file_list[count], MAX_NAME_LEN, "%s", dirent.filename);
@@ -188,23 +188,44 @@ static void display_raw_file(const char *filename, uint16_t orig_width, uint16_t
 //    restore_text_console(orig_width);
 }
 
+static int xview_media_read(uint32_t sector, uint8_t *buffer, uint32_t sector_count) {
+    SDCard *card = SD_FAT_get_sd_card();
+    if (!card) return 0;
+    for (uint32_t i = 0; i < sector_count; i++) {
+        if (!SD_read_block(card, sector + i, buffer + (i * 512U))) return 0;
+    }
+    return 1;
+}
+
 int kmain(void) {
     xv_prep();
 
-    if (!SD_check_support() || !SD_FAT_initialize()) {
+    if (!SD_check_support()) {
+        printf("Error: SD card not supported.\r\n");
+        _WARM_BOOT();
+        return 1;
+    }
+
+    bool mounted = false;
+    if (SD_FAT_get_sd_card() != NULL) {
+        mounted = (fl_attach_media(xview_media_read, NULL) == FAT_INIT_OK);
+    }
+    if (!mounted) {
+        mounted = SD_FAT_initialize();
+    }
+    if (!mounted) {
         printf("Error: SD card init failed.\r\n");
         _WARM_BOOT();
         return 1;
     }
 
-	uint16_t orig_width     = xosera_vid_width();
-	uint16_t orig_tile_ctrl = xreg_getw(PA_TILE_CTRL);
+    uint16_t orig_width     = xosera_vid_width();
+    uint16_t orig_tile_ctrl = xreg_getw(PA_TILE_CTRL);
     int file_count = scan_raw_files();
 
     if (file_count == 0) {
         printf("No .XRA files found in root directory.\r\nPress any key to exit...\r\n");
         mcReadchar();
-        _WARM_BOOT();
         return 0;
     }
 

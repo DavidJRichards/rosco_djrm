@@ -1,8 +1,11 @@
 CPU=68030
 PROGRAM=xtui
 KERM_DIR=../common/ekermit
-SOURCES=main.c xtui.c xtui_edit.c xtui_kermit.c $(KERM_DIR)/kermit.c exec_hook.S
-EXTRA_CFLAGS=-I$(KERM_DIR)/include -include stdbool.h -DFATFS_INC_TIME_DATE_SUPPORT=1 \
+HW_DIR=../rosco_hw
+SOURCES=main.c xtui.c xtui_edit.c xtui_kermit.c $(KERM_DIR)/kermit.c \
+        $(HW_DIR)/rosco_i2c.c $(HW_DIR)/rosco_rtc_ee.c $(HW_DIR)/rosco_time.c \
+        $(HW_DIR)/rosco_delay.c exec_hook.S
+EXTRA_CFLAGS=-I$(KERM_DIR)/include -I$(HW_DIR) -include stdbool.h -DFATFS_INC_TIME_DATE_SUPPORT=1 \
              -DNODEBUG -DNO_CTRLC -DSTATIC=static \
              -D"debug(...)=((void)0)" -DDB_MSG=0 -DDB_LOG=0 -DDB_CHR=0 -DDB_PKT=0 \
              -fsigned-char --param=min-pagesize=0 -Wno-array-bounds \

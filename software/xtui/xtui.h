@@ -4,6 +4,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* Shared upper-RAM staging area (safely above _bss_end ~0x0008E4CC, well below %sp ~0x004FF990) */
+#define XTUI_STAGE_ADDR      0x00100000UL
+#define XTUI_STAGE_MAX_BYTES 0x00080000UL /* 512 KB max staging buffer */
+
 /* Max supported text grid (covers 640x480 80x30 up to 848x480 106x60) */
 #define XTUI_MAX_COLS 106
 #define XTUI_MAX_ROWS 60
