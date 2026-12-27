@@ -1,4 +1,4 @@
-SUBDIRS = kemojo_ikbd libikbd_mouse mouse_demo memmon xclock tetris sound_test kaleido flash_memmon xtui sdtest
+SUBDIRS = kemojo_ikbd libikbd_mouse mouse_demo memmon xclock tetris sound_test kaleido flash_memmon xtui sdtest xview
 DIST_DIR = dist
 SD_DIR   = $(DIST_DIR)/sdcard
 STAMP   := $(shell date +%Y%m%d-%H%M)
@@ -24,6 +24,7 @@ apps: lib
 	$(MAKE) -C flash_memmon
 	$(MAKE) -C xtui
 	$(MAKE) -C sdtest
+	$(MAKE) -C xview
 
 stage: all
 	rm -rf $(SD_DIR)
@@ -36,11 +37,12 @@ stage: all
 	cp -f tetris/tetris.bin             $(SD_DIR)/TETRIS.BIN
 	cp -f sound_test/sound_test.bin     $(SD_DIR)/SNDTEST.BIN
 	cp -f kaleido/kaleido.bin           $(SD_DIR)/KALEIDO.BIN
+	cp -f kaleido/FLAMM.XRA             $(SD_DIR)/FLAMM.XRA
 	cp -f xclock/xclock.bin             $(SD_DIR)/XCLOCK.BIN
 	cp -f xtui/xtui.bin                 $(SD_DIR)/XTUI.BIN
 	cp -f sdtest/sdtest.bin             $(SD_DIR)/SDTEST.BIN
+	cp -f xview/xview.bin               $(SD_DIR)/XVIEW.BIN
 	@echo "Staged SD card files in $(SD_DIR)/"
-
 
 release: all
 	@if [ -n "$$(git status --porcelain --untracked-files=no)" ]; then \
@@ -57,14 +59,16 @@ release: all
 	cp -f tetris/tetris.bin             $(SD_DIR)/TETRIS.BIN
 	cp -f sound_test/sound_test.bin     $(SD_DIR)/SNDTEST.BIN
 	cp -f kaleido/kaleido.bin           $(SD_DIR)/KALEIDO.BIN
+	cp -f kaleido/FLAMM.XRA             $(SD_DIR)/FLAMM.XRA
 	cp -f xclock/xclock.bin             $(SD_DIR)/XCLOCK.BIN
 	cp -f xtui/xtui.bin                 $(SD_DIR)/XTUI.BIN
 	cp -f sdtest/sdtest.bin             $(SD_DIR)/SDTEST.BIN
-	cd $(SD_DIR) && zip -q ../rosco-djrm-$(STAMP).zip *.BIN
+	cp -f xview/xview.bin               $(SD_DIR)/XVIEW.BIN
+	cd $(SD_DIR) && zip -q ../rosco-djrm-$(STAMP).zip *.BIN *.XRA
 	git tag -a "$(TAG)" -m "Release snapshot $(TAG)"
 	git push origin HEAD --tags
 	@if command -v gh >/dev/null 2>&1; then \
-		gh release create "$(TAG)" $(DIST_DIR)/rosco-djrm-$(STAMP).zip $(SD_DIR)/*.BIN \
+		gh release create "$(TAG)" $(DIST_DIR)/rosco-djrm-$(STAMP).zip $(SD_DIR)/*.BIN $(SD_DIR)/*.XRA \
 			--title "Release $(TAG)" \
 			--notes "Distribution build and source snapshot from commit $$(git rev-parse --short HEAD)"; \
 	fi
@@ -78,4 +82,4 @@ clean:
 	done
 	rm -rf $(DIST_DIR)
 
-.PHONY: all tsr lib apps release dist clean
+.PHONY: all tsr lib apps stage release dist clean
