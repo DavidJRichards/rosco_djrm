@@ -7,6 +7,7 @@
 #include "xosera_m68k_api.h"
 #include "rosco_delay.h"
 #include "boot_nvram.h"
+#include "../common/mem_map.h"
 
 extern uint8_t tsr_blob_start[];
 extern uint8_t tsr_blob_end[];
@@ -25,11 +26,14 @@ extern uint8_t tsr_trap15_hook[];
 #define VEC_TRAP15_ADDR      0x000000BCUL
 
 #define TSR_RESERVE_SZ       0x1000
-#define STAGING_ADDR         0x00080000UL
+#define STAGING_ADDR         ((uint32_t)ROSCO_STAGE_ADDR)
 
 #define ROM_EMUTOS_ADDR      0x00E10000UL
 #define ROM_MEMMON_ADDR      0x00E50000UL
 #define ROM_MEMMON_MAGIC     0x4D454D30UL  /* "MEM0" at 0x00E50004 */
+
+#define ROM_XTUI_ADDR        0x00E70000UL
+#define ROM_XTUI_MAGIC       0x58545549UL  /* "XTUI" at 0x00E70004 */
 
 typedef void (*tsr_entry_fn)(void);
 
@@ -107,17 +111,29 @@ static void init_duart_channel_a_115200(void) {
 }
 
 static bool jump_to_rom_if_valid(char sel) {
-    if (sel == 'R') {
-        uint32_t magic = *(volatile uint32_t *)(ROM_MEMMON_ADDR + 4UL);
-        if (magic != ROM_MEMMON_MAGIC) {
-            mcPrintln("ERROR: Memmon not found at 0x00E50000 (missing MEM0 magic)!");
-            return false;
+        if (sel == 'R') {
+            uint32_t magic = *(volatile uint32_t *)(ROM_MEMMON_ADDR + 4UL);
+            if (magic != ROM_MEMMON_MAGIC) {
+                mcPrintln("ERROR: Memmon not found at 0x00E50000 (missing MEM0 magic)!");
+                return false;
+            }
+            mcPrintln("Jumping to ROM Memmon at 0x00E50000...\r\n");
+            flush_icache_safe();
+            ((void (*)(void))ROM_MEMMON_ADDR)();
+            return true;
         }
-        mcPrintln("Jumping to ROM Memmon at 0x00E50000...\r\n");
-        flush_icache_safe();
-        ((void (*)(void))ROM_MEMMON_ADDR)();
-        return true;
-    }
+
+	if (sel == 'X') {
+	    uint32_t magic = *(volatile uint32_t *)(ROM_XTUI_ADDR + 4UL);
+	    if (magic != ROM_XTUI_MAGIC) {
+	        mcPrintln("ERROR: xtui not found at 0x00E70000 (missing XTUI magic)!");
+	        return false;
+	    }
+	    mcPrintln("Jumping to ROM xtui at 0x00E70000...\r\n");
+	    flush_icache_safe();
+	    ((void (*)(void))ROM_XTUI_ADDR)();
+	    return true;
+	}
 
     if (sel == 'E') {
         uint32_t first_long = *(volatile uint32_t *)ROM_EMUTOS_ADDR;
@@ -171,7 +187,7 @@ static void chain_load_binary(uint32_t tsr_base, const char *path) {
     /* Safe 68000–68030 copy-and-jump trampoline placed at tsr_base + 0x800 */
     static const uint16_t trampoline[] = {
         0x227C, 0x0000, 0x0000, /*  0: movea.l #_LOAD_ADDRESS, %a1 (patched) */
-        0x207C, 0x0008, 0x0000, /*  3: movea.l #STAGING_ADDR, %a0 */
+        0x207C, 0x0000, 0x0000, /*  3: movea.l #STAGING_ADDR, %a0  (patched) */
         0x203C, 0x0000, 0x0000, /*  6: move.l  #total_longs, %d0   (patched) */
         0x22D8,                 /*  9: .loop: move.l (%a0)+, (%a1)+ */
         0x5380,                 /* 10: subq.l  #1, %d0 */
@@ -195,6 +211,8 @@ static void chain_load_binary(uint32_t tsr_base, const char *path) {
     memcpy(tramp_dst, trampoline, sizeof(trampoline));
     tramp_dst[1]  = (uint16_t)(load_addr >> 16);
     tramp_dst[2]  = (uint16_t)(load_addr & 0xFFFF);
+    tramp_dst[4]  = (uint16_t)(STAGING_ADDR >> 16);
+    tramp_dst[5]  = (uint16_t)(STAGING_ADDR & 0xFFFF);
     tramp_dst[7]  = (uint16_t)(total_longs >> 16);
     tramp_dst[8]  = (uint16_t)(total_longs & 0xFFFF);
     tramp_dst[30] = (uint16_t)(load_addr >> 16);
@@ -296,11 +314,12 @@ static char select_boot_program(boot_nvram_cfg_t *cfg) {
     mcPrintln("  [S] Shell      (/SHELL.BIN)");
     mcPrintln("  [M] Memmon SD  (/MEMMON.BIN)");
     mcPrintln("  [R] Memmon ROM (0x00E50000)");
+    mcPrintln("  [X] XTUI ROM   (0x00E70000)");
     mcPrintln("  [E] EmuTOS ROM (0x00E10000)");
     mcPrint("  [C] Custom     (");
     mcPrint(cfg->custom_bin);
     mcPrintln(")");
-    mcPrint("Choice [S/M/R/E/C]: ");
+    mcPrint("Choice [S/M/R/X/E/C]: ");
 
     char sel = def_sel;
     bool changed = false;
@@ -310,6 +329,7 @@ static char select_boot_program(boot_nvram_cfg_t *cfg) {
             char c = mcReadchar();
             if (c == 'm' || c == 'M')      { sel = 'M'; changed = (sel != def_sel); mcPrintln("M"); break; }
             else if (c == 'r' || c == 'R') { sel = 'R'; changed = (sel != def_sel); mcPrintln("R"); break; }
+	    else if (c == 'x' || c == 'X') { sel = 'X'; changed = (sel != def_sel); mcPrintln("X"); break; }
             else if (c == 'e' || c == 'E') { sel = 'E'; changed = (sel != def_sel); mcPrintln("E"); break; }
             else if (c == 'c' || c == 'C') { sel = 'C'; changed = (sel != def_sel); mcPrintln("C"); break; }
             else if (c == 's' || c == 'S') { sel = 'S'; changed = (sel != def_sel); mcPrintln("S"); break; }
@@ -485,7 +505,7 @@ void kmain(void) {
     select_console_at_boot(tsr_base, &boot_cfg);
 
     char boot_sel = select_boot_program(&boot_cfg);
-    if (boot_sel == 'R' || boot_sel == 'E') {
+    if (boot_sel == 'R' || boot_sel == 'X' || boot_sel == 'E') {
         if (!jump_to_rom_if_valid(boot_sel)) {
             chain_load_binary(tsr_base, "/SHELL.BIN");
         }

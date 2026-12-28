@@ -2,7 +2,7 @@ CPU=68000
 PROGRAM=kemojo_ikbd
 SOURCES=kmain.c ikbd_tsr_resident.S boot_nvram.c rosco_i2c.c rosco_delay.c
 EXTRA_LIBS=-lsdfat
-EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
+EXTRA_CFLAGS+=-DFATFS_INC_TIME_DATE_SUPPORT=1 --param=min-pagesize=0 -Wno-array-bounds
 DEPLOY_BIN=roscode1.bin
 
 include $(XOSERA_M68K_API)/common_xosera_m68k.mk

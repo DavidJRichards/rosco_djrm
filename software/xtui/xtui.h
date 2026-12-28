@@ -3,10 +3,10 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "../common/mem_map.h"
 
-/* Shared upper-RAM staging area (safely above _bss_end ~0x0008E4CC, well below %sp ~0x004FF990) */
-#define XTUI_STAGE_ADDR      0x00100000UL
-#define XTUI_STAGE_MAX_BYTES 0x00080000UL /* 512 KB max staging buffer */
+#define XTUI_STAGE_ADDR      ((uint32_t)ROSCO_STAGE_ADDR)
+#define XTUI_STAGE_MAX_BYTES ((uint32_t)ROSCO_STAGE_MAX_BYTES)
 
 /* Max supported text grid (covers 640x480 80x30 up to 848x480 106x60) */
 #define XTUI_MAX_COLS 106
@@ -25,9 +25,10 @@
 #define XTUI_COL_LTBLUE  9
 #define XTUI_COL_LTGREEN 10
 #define XTUI_COL_LTCYAN  11
-#define XTUI_COL_LTRED   12
-#define XTUI_COL_YELLOW  13
-#define XTUI_COL_WHITE   14
+#define XTUI_COL_LTRED     12
+#define XTUI_COL_LTMAGENTA 13
+#define XTUI_COL_YELLOW    14
+#define XTUI_COL_WHITE     15
 
 #define XTUI_ATTR(fg, bg) ((uint8_t)(((bg & 0x07U) << 4) | (fg & 0x0FU)))
 

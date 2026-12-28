@@ -9,6 +9,12 @@
 #include "xtui.h"
 #include "xtui_edit.h"
 #include "xtui_kermit.h"
+#include "easy68k/easy68k.h"
+#include "term.h"
+#include "debug.h"
+extern void debug_init(void);
+#include "rosco_delay.h"
+#include "mon_cmd.h"
 
 
 #define MAX_FILES     256
@@ -977,7 +983,7 @@ static void navigate_dir(dir_pane_t *dp, xtui_list_t *lst, const char *subdir) {
 
 void kmain(void) {
     xtui_init();
-
+    
     uint8_t cols   = xtui_cols();
     uint8_t rows   = xtui_rows();
     uint8_t left_w = (uint8_t)(cols / 2);
@@ -1022,7 +1028,7 @@ void kmain(void) {
 
         xtui_fill_rect(0, 0, cols, 1, ' ', XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
 	xtui_puts_clipped(1, 0, cols - 2,
-	                  "[C]py [M]ov [D]el [R]en [K]Dir [N]ew [E]dt [G]et [S]nd [V]w [H]x [I]nf [Q]t",
+	                  "[C]py [M]ov [D]el [R]en [K]Dr [N]ew [E]dt [G]et [S]nd [V]w [H]x [I]nf [!]Sh [Q]t",
 	                  XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
 
         xtui_fill_rect(0, rows - 1, cols, 1, ' ', XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE));
@@ -1295,6 +1301,47 @@ void kmain(void) {
         build_child_path(path, sizeof(path), src_dp->path, sel->name);
 	(void)xtui_kermit_send(path, sel->name, sel->cluster, sel->size);
     }
+    
+} else if (ev.type == EV_KEY_CHAR && ev.ch == '!') {
+    static bool mon_hw_inited = false;
+    bool was_60 = (xtui_rows() == 60);
+    xtui_shutdown();
+
+    if (!mon_hw_inited) {
+        rdelay_calibrate();
+        debug_init();
+        mon_hw_inited = true;
+    }
+
+    mon_state_t mst;
+    mon_init(&mst);
+    e68SetDisplayOpt(E68K_DISPLAY_PROMPT_OFF);
+    e68SetEcho(true);
+    e68Println("xtui Monitor Shell ('?' for help, 'q' to return to xtui)");
+
+    char cmd_buf[256];
+    while (!mst.quit_requested) {
+        e68Print("xtui> ");
+        uint16_t clen = mon_readline(cmd_buf, sizeof(cmd_buf));
+        if (clen >= sizeof(cmd_buf)) clen = sizeof(cmd_buf) - 1;
+        cmd_buf[clen] = '\0';
+        (void)mon_exec_line(&mst, cmd_buf);
+    }
+
+    while (mcCheckchar()) {
+        (void)mcReadchar();
+    }
+    printf("\033c");
+    if (was_60) {
+        printf("\033)\033[2J\033[H");
+    }
+    xtui_init();
+    load_dir_pane(&left_pane);
+    load_dir_pane(&right_pane);
+    left_list.item_count = left_pane.count;
+    if (view_mode == VIEW_DIR) right_list.item_count = right_pane.count;
+    
+    
         } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'x' || ev.ch == 'X')) {
             if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
                 const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
@@ -1311,7 +1358,6 @@ void kmain(void) {
                 }
             }
         }
-
         bool activated = false;
         xtui_list_t *active_ls = left_list.focused ? &left_list : &right_list;
         xtui_list_handle_event(active_ls, &ev, &activated);

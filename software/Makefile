@@ -23,6 +23,7 @@ apps: lib
 	$(MAKE) -C kaleido
 	$(MAKE) -C flash_memmon
 	$(MAKE) -C xtui
+	$(MAKE) -C xtui rom
 	$(MAKE) -C sdtest
 	$(MAKE) -C xview
 
@@ -40,6 +41,7 @@ stage: all
 	cp -f kaleido/FLAMM.XRA             $(SD_DIR)/FLAMM.XRA
 	cp -f xclock/xclock.bin             $(SD_DIR)/XCLOCK.BIN
 	cp -f xtui/xtui.bin                 $(SD_DIR)/XTUI.BIN
+	cp -f xtui/xtui_rom.bin             $(SD_DIR)/XTUI_R.BIN
 	cp -f sdtest/sdtest.bin             $(SD_DIR)/SDTEST.BIN
 	cp -f xview/xview.bin               $(SD_DIR)/XVIEW.BIN
 	@echo "Staged SD card files in $(SD_DIR)/"
@@ -62,6 +64,7 @@ release: all
 	cp -f kaleido/FLAMM.XRA             $(SD_DIR)/FLAMM.XRA
 	cp -f xclock/xclock.bin             $(SD_DIR)/XCLOCK.BIN
 	cp -f xtui/xtui.bin                 $(SD_DIR)/XTUI.BIN
+	cp -f xtui/xtui_rom.bin             $(SD_DIR)/XTUI_R.BIN
 	cp -f sdtest/sdtest.bin             $(SD_DIR)/SDTEST.BIN
 	cp -f xview/xview.bin               $(SD_DIR)/XVIEW.BIN
 	cd $(SD_DIR) && zip -q ../rosco-djrm-$(STAMP).zip *.BIN *.XRA

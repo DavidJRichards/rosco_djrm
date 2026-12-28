@@ -419,3 +419,15 @@ bool xtui_kermit_send(const char *full_path, const char *short_name, uint32_t cl
     xtui_message_box("Kermit Send OK", info, short_name);
     return true;
 }
+
+void cmd_rx(char *args, bool save_to_sd) {
+    (void)args;
+    if (save_to_sd) {
+        (void)xtui_kermit_get("/");
+    } else {
+        static char fname[64];
+        uint32_t bytes = kermit_receive(XTUI_STAGE_ADDR, fname, sizeof(fname));
+        printf("Received %lu bytes (%s) to 0x%08lX\r\n",
+               (unsigned long)bytes, fname[0] ? fname : "unknown", (unsigned long)XTUI_STAGE_ADDR);
+    }
+}

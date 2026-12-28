@@ -5,7 +5,7 @@
 ## Screen Layout (`80×30` / `80×60` / `106×30` / `106×60`)
 
 ```text
-[C]opy [M]ove [D]el [R]en [K]Dir [N]ew [E]dt [G]et [S]nd [V]w [H]x [I]nf [Q]t
+[C]py [M]ov [D]el [R]en [K]Dr [N]ew [E]dt [G]et [S]nd [V]w [H]x [I]nf [!]Sh [Q]t
 ╔ / ═══════════════════════════════════╗┌ /docs ───────────────────────────────┐
 ║[docs]                                █│[..]                                  │
 ║captain.txt                       1392░│notes.txt                          420│
@@ -41,6 +41,8 @@ L:/ (42) | R:/docs (3) [DIR] | TAB:Pane  Enter:Open  [X]:Run
 * **Full-Screen `.XRA` Image Viewer & `.BIN` Runner (`main.c`, `exec_hook.S`):**
   * Pressing `Enter` on an `.XRA` (`XRAW`) image switches Xosera into `320 × 240` or `424 × 240` `8-bpp` (256-color) graphics mode, renders the image full-screen, and restores `XANSI` on keypress.
   * Pressing `Enter` or `[X]` on a `.BIN` executable loads it to `0x00040000`, flushes `68030` instruction/data caches (`CACR = 0x0808`), and hooks `EFP_PROG_EXIT` (`0x00000490`) to catch clean `exit()` returns back into `xtui`.
+* **Integrated Hardware Monitor Shell (`[!]` via `software/common/mon/`):**
+  * Pressing `!` drops cleanly out of the TUI into the interactive `xtui> ` hardware and `68030` monitor (`dis`, `asm`, `rb`/`wb`, `db`, `i2cscan`, `rtc`, `temp`, `bootcfg`, `partest`, `reg`, `bp`, `sym`), returning to the dual-pane file commander on `q`.
 
 ## Commander Controls
 
@@ -64,6 +66,7 @@ L:/ (42) | R:/docs (3) [DIR] | TAB:Pane  Enter:Open  [X]:Run
 | `H` | Toggle `[HEX]` / `[TXT]` view mode (works on text, `.BIN`, and `.XRA` files) |
 | `I` | Toggle `[INF]` live File Properties, RTC timestamp & header inspection |
 | `X` | Execute selected `.BIN` binary directly |
+| `!` | Drop into interactive `xtui> ` hardware & `68030` monitor shell (`q` returns to TUI) |
 | `Mouse Move / Click` | Move inverted block cursor and select/activate list rows or dialogs |
 | `Q` / `Esc` | Exit `xtui` and restore original console mode |
 
@@ -104,11 +107,14 @@ doxygen Doxyfile
 
 ## File Layout
 
-* `xtui.h` — Public TUI API, color/attribute macros, event types, virtual list widget, and modal dialog (`message`, `confirm`, `input`) definitions.
-* `xtui.c` — Shadow buffer renderer, custom `8 × 16` / `8 × 8` box-drawing glyph installer, dirty-span ANSI emitter, modal dialogs, and IKBD/keyboard polling.
+* `xtui.h` — Public TUI API, color/attribute macros, event types, virtual list widget, modal dialog (`message`, `confirm`, `input`) definitions, and staging buffer constants (`XTUI_STAGE_ADDR` / `XTUI_STAGE_MAX_BYTES`).
+* `xtui.c` — Shadow buffer renderer, custom `8 × 16` / `8 × 8` CP437 box-drawing glyph installer, dirty-span ANSI emitter, modal dialogs, and IKBD/keyboard polling.
 * `xtui_edit.h` / `xtui_edit.c` — Full-screen `16 KB` text editor with horizontal/vertical scrolling, `CRLF`/`LF` preservation, and save prompts.
-* `xtui_kermit.h` / `xtui_kermit.c` — E-Kermit serial file transfer (`[G]` Get / `[S]` Send) over DUART Channel A (`115200 8N1`).
-* `main.c` — Dual-pane SD Commander, file Copy/Move/Delete/Rename/MkDir/New File operations, 3-mode file viewer (`[TXT]`/`[HEX]`/`[INF]`), full-screen `.XRA` viewer, and binary loader.
-* `exec_hook.S` — `68030` register/stack preservation and `EFP_PROG_EXIT` (`0x00000490`) return trampoline for child `.BIN` execution.
-* `Makefile` — Builds `xtui.elf` and `xtui.bin` linked at `0x00080000` (`hugerom_rosco_m68k_program.ld`) with `FATFS_INC_TIME_DATE_SUPPORT=1` and `rosco_m68k` stage2 E-Kermit.
+* `xtui_kermit.h` / `xtui_kermit.c` — Bidirectional E-Kermit serial file transfer (`[G]` Get / `[S]` Send) over DUART Channel A (`115200 8N1`) with cluster-read fallback for short extensions and `cmd_rx()` shell bridge.
+* `main.c` — Dual-pane SD Commander, file Copy/Move/Delete/Rename/MkDir/New File operations, 3-mode file viewer (`[TXT]`/`[HEX]`/`[INF]`), full-screen `.XRA` viewer, `[!]Sh` monitor shell host, and binary loader.
+* `exec_hook.S` — `68030` instruction/data cache flush (`CACR | 0x0808`) and binary jump trampoline (`launch_and_return`).
+* `../common/mem_map.h` — Shared C and GNU-assembler memory map constants (`ROSCO_STAGE_ADDR = 0x00100000`, `ROSCO_STAGE_MAX_BYTES = 0x00080000`).
+* `../common/mon/mon_cmd.h` / `../common/mon/mon_cmd.c` — Shared `memmon` hardware & `68030` monitor command dispatcher (`dis`, `asm`, `rb`/`wb`, `db`, `i2cscan`, `rtc`, `temp`, `bootcfg`, `partest`, `reg`, `bp`, `sym`).
+* `../rosco_hw/rosco_i2c.c` / `rosco_rtc_ee.c` / `rosco_time.c` / `rosco_delay.c` — DS1307 RTC drivers providing real `time()` timestamps when saving or creating files on the SD card.
+* `Makefile` — Builds `xtui.elf` and `xtui.bin` (`hugerom_rosco_m68k_program.ld`) with `FATFS_INC_TIME_DATE_SUPPORT=1`, `-DP_WSLOTS=2`, shared E-Kermit (`../common/ekermit/`), and shared monitor modules (`../memmon/`).
 * `Doxyfile` — Doxygen + Graphviz configuration inheriting `../Doxyfile`.
