@@ -70,6 +70,17 @@ All registers sit on **odd (lower byte) addresses** (`/LDS = 0`) and assert open
 | **`$00F00055`** | PLD #2 | **R** | Parallel Port B Input (`74HCT541 #2`) | `D7..D0`: 8-bit buffered digital inputs |
 | **`$00F00057`** | PLD #2 | **W** | Parallel Port B Output (`74HCT574 #2`) | `D7..D0`: 8-bit edge-latched digital outputs |
 
+## 2a. Flash ROM Slot Map (`$00E00000 – $00EFFFFF`)
+
+The `rosco_m68k` Classic v2 (`hugerom`) Flash ROM is partitioned into dedicated, non-overlapping slots programmed via **`flash_memmon`** (`FLASHMEM.BIN`) and selected at cold boot via **`kemojo_ikbd`** (`ROSCODE1.BIN`) or `bootcfg`:
+
+| Address Range | Size | SST Sectors | Image / Slot | Signature |
+| :--- | :--- | :--- | :--- | :--- |
+| **`$00E00000 – $00E0FFFF`** | `64 KB` | `0..7` | `rosco_m68k` Boot Firmware (`hugerom`) | Vector table |
+| **`$00E10000 – $00E4FFFF`** | `256 KB` | `8..39` | `EmuTOS` ROM (`[E]`) | ROM header |
+| **`$00E50000 – $00E6FFFF`** | `128 KB` | `40..55` | `MEMMON_R.BIN` (`[R]` Memmon ROM) | `"MEM0"` (`$4D454D30`) |
+| **`$00E70000 – $00EAFFFF`** | `256 KB` | `56..87` | `XTUI_R.BIN` (`[X]` XTUI ROM) | `"XTUI"` (`$58545549`) |
+
 ---
 
 ## 3. GAL / PLD Equations & Pinouts
@@ -94,8 +105,16 @@ All registers sit on **odd (lower byte) addresses** (`/LDS = 0`) and assert open
   * `OUT_B_CP = !(SEL_57 & !RW);` — Rising-edge clock (`0 -> 1` at end of write cycle) for `74HCT574 #2` at `$00F00057`.
 
 ---
+## 4. Shared Libraries (`software/common` & `software/rosco_hw`)
 
-## 4. Shared Hardware Driver Library (`software/rosco_hw`)
+Common firmware modules shared across the applications:
+
+* **`software/common/mem_map.h`** — Shared C and GNU-assembler staging buffer definitions (`ROSCO_STAGE_ADDR = $00100000`, `ROSCO_STAGE_MAX_BYTES = $00080000`).
+* **`software/common/mon/mon_cmd.[ch]`** — Shared `68030` monitor command engine used by both `memmon` (`RAM`/`ROM`) and `xtui`'s embedded `[!]Sh` shell.
+* **`software/common/ekermit/`** — Bidirectional E-Kermit serial file transfer engine (`115200 8N1`).
+* **`software/rosco_hw/`** — Calibrated delays, bit-banged I2C (`$00F00043`), DS1307 RTC & 24C32 EEPROM drivers, DS18B20 1-Wire temperature sensor, 511-record circular logger, and parallel port / IRQ2 helpers.
+
+## 4a. Shared Hardware Driver Library (`software/rosco_hw`)
 
 All expansion utilities link against the shared driver modules in **[software/rosco_hw](software/rosco_hw)**:
 
@@ -112,6 +131,12 @@ All expansion utilities link against the shared driver modules in **[software/ro
 
 | Project | Description | Documentation |
 | :--- | :--- | :--- |
+| **xtui** | Zero-allocation TUI file commander (`80×30` to `106×60`), full-screen editor, bidirectional E-Kermit (`[G]`/`[S]`), embedded `[!]Sh` monitor shell, `.XRA` viewer, and ROM image (`XTUI_R.BIN` at `$00E70000`) | `software/xtui/README.md` |
+| **memmon** | `68030` hardware & symbolic monitor (`MEMMON.BIN` and `MEMMON_R.BIN` at `$00E50000`) with inline assembler, disassembler, bus probe, and EEPROM logger | `software/memmon/memmon.md` |
+| **flash_memmon** | Dual-slot SST39SF0x0 Flash ROM programmer (`FLASHMEM.BIN`) for `/MEMMON_R.BIN` (`$00E50000`) and `/XTUI_R.BIN` (`$00E70000`) with byte verification | `software/flash_memmon/README.md` |
+| **kemojo_ikbd** | Resident TSR (`ROSCODE1.BIN`) with IKBD keyboard/mouse support, `1 Hz` RTC `IRQ2` heartbeat, DS1307 NVRAM `bootcfg`, and cold-boot ROM/SD launcher | `software/kemojo_ikbd/readme.md` |
+| **xview** | Xosera `.XRA` raw image viewer with Python conversion utility (`woodcut`) | `software/xview/readme.md` |
+| **xclock / x3d / exptest / disasm / mmu_explore / sdtest** | Analog/digital RTC clock with temperature sparkline, 3D polyhedra demo, expansion diagnostics, `68030` disassembler, PMMU explorer, and SD FAT32 test tool | See project folders in `software/` |
 | **`memmon`** | 68030 machine monitor with symbolic disassembler, E-Kermit SD loader (`rxs` with Xosera progress dots & IKBD `Esc` abort), Xosera `vidmode` switcher, and 511-slot EEPROM `logger` | [memmon.md](software/memmon/memmon.md) · [debug.md](software/memmon/debug.md) |
 | **`xclock`** | `320×240` `4-bpp` Xosera analog & 7-segment digital clock with DS18B20 sparkline and synchronized 511-record temperature trend graph & scrollable log viewer | [README.md](software/xclock/README.md) |
 | **`x3d`** | `320×240` `4-bpp` real-time 3D rotating polyhedra demo (Cube, Pyramid, Octahedron, Icosahedron) with wireframe, depth-cued vertices, and flat-shaded solid modes | [README.md](software/x3d/README.md) |

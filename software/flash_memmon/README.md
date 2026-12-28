@@ -1,20 +1,13 @@
-# Flash ROM `memmon` Updater (`rosco_m68k` + 2× SST39SF040)
+## 2a. Flash ROM Slot Map (`$00E00000 – $00EFFFFF`)
 
-A standalone Flash EEPROM programmer for the **rosco_m68k** (1 MB logical ROM via `2 × SST39SF040` in even/odd 16-bit configuration) that writes the Execute-In-Place (`XIP`) build of `memmon` (`/MEMMON_R.BIN`) to upper Flash at **`0x00E50000`** and verifies every programmed byte.
+The `rosco_m68k` Classic v2 (`hugerom`) Flash ROM is partitioned into dedicated, non-overlapping slots programmed via **`flash_memmon`** (`FLASHMEM.BIN`) and selected at cold boot via **`kemojo_ikbd`** (`ROSCODE1.BIN`) or `bootcfg`:
 
----
-
-## 1 MB Flash Memory Map (`0x00E00000`–`0x00EFFFFF`)
-
-Each SST39SF040 chip provides 512 KB (`128 × 4 KB` erase sectors), giving `128 × 8 KB` logical sector pairs on the 68030 data bus:
-
-| Logical Address | SST Sector Pair | Size | Contents |
-| :--- | :--- | :--- | :--- |
-| `0x00E00000`–`0x00E0FFFF` | `0..7` | 64 KB | `rosco_m68k` Boot Firmware (`hugerom` v2.42) — **untouched** |
-| `0x00E10000`–`0x00E4FFFF` | `8..39` | 256 KB | WIP EmuTOS ROM image (`[E]` boot menu option) — **untouched** |
-| `0x00E50000`–`0x00E6FFFF` | `40..55` | 128 KB | **`memmon` ROM XIP (`[R]` boot menu option)** |
-| `0x00E70000`–`0x00EFFFFF` | `56..127` | 576 KB | Available for future ROM payloads (e.g., `kemojo_ikbd` TSR) |
-
+| Address Range | Size | SST Sectors | Image / Slot | Signature |
+| :--- | :--- | :--- | :--- | :--- |
+| **`$00E00000 – $00E0FFFF`** | `64 KB` | `0..7` | `rosco_m68k` Boot Firmware (`hugerom`) | Vector table |
+| **`$00E10000 – $00E4FFFF`** | `256 KB` | `8..39` | `EmuTOS` ROM (`[E]`) | ROM header |
+| **`$00E50000 – $00E6FFFF`** | `128 KB` | `40..55` | `MEMMON_R.BIN` (`[R]` Memmon ROM) | `"MEM0"` (`$4D454D30`) |
+| **`$00E70000 – $00EAFFFF`** | `256 KB` | `56..87` | `XTUI_R.BIN` (`[X]` XTUI ROM) | `"XTUI"` (`$58545549`) |
 ---
 
 ## Features & Safety Guards
