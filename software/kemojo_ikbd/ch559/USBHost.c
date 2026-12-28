@@ -607,7 +607,7 @@ static void registerDeviceHIDInterfaces(unsigned char rootHubIndex, unsigned cha
 					}
 					if (hiddevice < MAX_HID_DEVICES)
 					{
-						HIDdevice[hiddevice].endPoint  = d->bEndpointAddress;
+						HIDdevice[hiddevice].endPoint  = d->bEndpointAddress & 0x7F;
 						HIDdevice[hiddevice].connected = 1;
 						HIDdevice[hiddevice].interface = currentInterface->bInterfaceNumber;
 						HIDdevice[hiddevice].rootHub   = rootHubIndex;
@@ -615,7 +615,6 @@ static void registerDeviceHIDInterfaces(unsigned char rootHubIndex, unsigned cha
 						HIDdevice[hiddevice].speed     = devSpeed;
 						HIDdevice[hiddevice].ep0Size   = devEp0;
 						HIDdevice[hiddevice].type      = 0;
-						if (currentInterface->bInterfaceSubClass == 1)
 						{
 							if (currentInterface->bInterfaceProtocol == 1)
 								HIDdevice[hiddevice].type = REPORT_USAGE_KEYBOARD;
