@@ -76,7 +76,7 @@ static void update_progress(uint32_t add_bytes) {
     }
     bar[pos] = '\0';
 
-    xtui_puts_clipped(x + 2, y + 4, w - 4, bar, XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLUE));
+    xtui_puts_clipped(x + 2, y + 4, w - 4, bar, XTUI_ATTR(XTUI_COL_CYAN, XTUI_COL_BLACK));
     xtui_refresh();
 }
 

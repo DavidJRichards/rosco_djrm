@@ -5,7 +5,7 @@
 ## Screen Layout (`80×30` / `80×60` / `106×30` / `106×60`)
 
 ```text
-[C]py [M]ov [D]el [R]en [K]Dr [N]ew [E]dt [G]et [S]nd [V]w [H]x [I]nf [!]Sh [Q]t
+Copy Move Del Ren KDir New Edit Get Send View Hex Info !Sh Quit (yellow hotkey characters on cyan bar)
 ╔ / ═══════════════════════════════════╗┌ /docs ───────────────────────────────┐
 ║[docs]                                █│[..]                                  │
 ║captain.txt                       1392░│notes.txt                          420│
@@ -14,7 +14,7 @@
 ║readme.md                         7036░│                                      │
 ║xclock.bin                       34920░│                                      │
 ╚══════════════════════════════════════╝└──────────────────────────────────────┘
-L:/ (42) | R:/docs (3) [DIR] | TAB:Pane  Enter:Open  [X]:Run
+L:/ (14) | R:/ (14) | Tab:Pane Ent:Open X:Run (or V:Dir H:Hex I:Info in viewer modes)
 ```
 
 * **Active Pane (`╔═══╗`):** Double-line custom box border highlighted in bright yellow (`XTUI_COL_YELLOW`) with an inverted selection bar and proportional scrollbar (`█` / `░`).
@@ -98,6 +98,10 @@ To upload `xtui.bin` to `memmon` (`0x00080000`) and save to SD card via `rxs`:
 ```bash
 make sd
 ```
+ROM Target 
+```make rom```
+
+:Builds xtui_rom.bin (XTUI_R.BIN) linked at 0x00E70000 (256 KB Flash ROM slot, "XTUI" magic) for programming via FLASHMEM.BIN ([2]) and cold-booting via ROSCODE1.BIN ([X]).
 
 To generate Doxygen HTML and Graphviz SVG call graphs:
 

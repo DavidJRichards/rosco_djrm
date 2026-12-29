@@ -80,11 +80,12 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
     int      left_col = 0;
     bool     modified = false;
 
-    uint8_t bar_top  = XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN);
-    uint8_t bar_bot  = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE);
+    uint8_t bar_top  = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_CYAN);
+    uint8_t bar_bot  = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_CYAN);
+    uint8_t key_attr = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_CYAN);
     uint8_t box_attr = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLACK);
-    uint8_t txt_attr = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLACK);
-    uint8_t cur_attr = XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_GREEN);
+    uint8_t txt_attr = XTUI_ATTR(XTUI_COL_WHITE,  XTUI_COL_BLACK);
+    uint8_t cur_attr = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_GREEN);
 
     while (true) {
         int cur_line = 0, cur_col = 0, total_lines = 1;
@@ -117,9 +118,14 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
         if (left_col < 0) left_col = 0;
 
         xtui_fill_rect(0, 0, cols, 1, ' ', bar_top);
-        xtui_puts_clipped(1, 0, cols - 2,
-                          "XTUI EDITOR   [Ctrl+S] Save   [Esc] Exit   [Arrows/Home/End/PgUp/PgDn] Move",
-                          bar_top);
+	xtui_fill_rect(0, 0, cols, 1, ' ', bar_top);
+	xtui_puts(1,  0, "XTUI EDITOR   ", bar_top);
+	xtui_puts(15, 0, "Ctrl+S", key_attr);
+	xtui_puts(21, 0, " Save   ", bar_top);
+	xtui_puts(29, 0, "Esc", key_attr);
+	xtui_puts(32, 0, " Exit   ", bar_top);
+	xtui_puts(40, 0, "Arrows/Home/End/PgUp/PgDn", key_attr);
+	xtui_puts(65, 0, " Move", bar_top);
 
         xtui_draw_box(0, 1, cols, rows - 2, true, full_path, box_attr);
 
@@ -147,13 +153,17 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
                      ? (char)edit_buf[cur] : ' ';
         xtui_putc(scr_cx, scr_cy, under, cur_attr);
 
-        xtui_fill_rect(0, rows - 1, cols, 1, ' ', bar_bot);
-        char st[112];
-        snprintf(st, sizeof(st), "Line:%d/%d  Col:%d  Bytes:%lu/%d  %s",
-                 cur_line + 1, total_lines, cur_col + 1,
-                 (unsigned long)len, XTUI_EDIT_MAX_BYTES - 2,
-                 modified ? "[MODIFIED]" : "[Saved]");
-        xtui_puts_clipped(1, rows - 1, cols - 2, st, bar_bot);
+	xtui_fill_rect(0, rows - 1, cols, 1, ' ', bar_bot);
+	char st[112];
+	int slen = snprintf(st, sizeof(st), "Line:%d/%d  Col:%d  Bytes:%lu/%d  ",
+	                    cur_line + 1, total_lines, cur_col + 1,
+	                    (unsigned long)len, XTUI_EDIT_MAX_BYTES - 2);
+	xtui_puts_clipped(1, rows - 1, cols - 2, st, bar_bot);
+	if (slen > 0 && 1 + slen < cols - 10) {
+	    xtui_puts(1 + slen, rows - 1,
+	              modified ? "MODIFIED" : "Saved",
+	              modified ? XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_CYAN) : bar_bot);
+	}
         xtui_refresh();
 
         xtui_event_t ev;

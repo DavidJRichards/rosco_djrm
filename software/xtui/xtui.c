@@ -323,12 +323,19 @@ void xtui_message_box(const char *title, const char *line1, const char *line2) {
     int w = 44, h = 7;
     int x = ((int)scr_cols - w) / 2;
     int y = ((int)scr_rows - h) / 2;
-    uint8_t attr = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE);
-    xtui_fill_rect(x, y, w, h, ' ', attr);
-    xtui_draw_box(x, y, w, h, true, title, attr);
-    if (line1) xtui_puts_clipped(x + 2, y + 2, w - 4, line1, attr);
-    if (line2) xtui_puts_clipped(x + 2, y + 3, w - 4, line2, attr);
-    xtui_puts(x + (w - 10) / 2, y + 5, "[ Enter ]", XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
+    uint8_t box_attr = XTUI_ATTR(XTUI_COL_CYAN,   XTUI_COL_BLACK);
+    uint8_t txt_attr = XTUI_ATTR(XTUI_COL_SILVER, XTUI_COL_BLACK);
+    uint8_t btn_bar  = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_CYAN);
+    uint8_t btn_key  = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_CYAN);
+
+    xtui_fill_rect(x, y, w, h, ' ', txt_attr);
+    xtui_draw_box(x, y, w, h, true, title, box_attr);
+    if (line1) xtui_puts_clipped(x + 2, y + 2, w - 4, line1, txt_attr);
+    if (line2) xtui_puts_clipped(x + 2, y + 3, w - 4, line2, txt_attr);
+    int bx = x + (w - 9) / 2;
+    xtui_puts(bx,     y + 5, "  ",    btn_bar);
+    xtui_puts(bx + 2, y + 5, "Enter", btn_key);
+    xtui_puts(bx + 7, y + 5, "  ",    btn_bar);
     xtui_refresh();
     xtui_event_t ev;
     while (true) {
@@ -340,15 +347,22 @@ bool xtui_confirm_box(const char *title, const char *line1, const char *line2) {
     int w = 48, h = 7;
     int x = ((int)scr_cols - w) / 2;
     int y = ((int)scr_rows - h) / 2;
-    uint8_t attr = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_RED);
-    xtui_fill_rect(x, y, w, h, ' ', attr);
-    xtui_draw_box(x, y, w, h, true, title, attr);
-    if (line1) xtui_puts_clipped(x + 2, y + 2, w - 4, line1, attr);
-    if (line2) xtui_puts_clipped(x + 2, y + 3, w - 4, line2, attr);
+    uint8_t box_attr = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLACK);
+    uint8_t txt_attr = XTUI_ATTR(XTUI_COL_WHITE,  XTUI_COL_BLACK);
+    uint8_t yes_bar  = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_CYAN);
+    uint8_t yes_key  = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_CYAN);
+    uint8_t no_bar   = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_SILVER);
+
+    xtui_fill_rect(x, y, w, h, ' ', txt_attr);
+    xtui_draw_box(x, y, w, h, true, title, box_attr);
+    if (line1) xtui_puts_clipped(x + 2, y + 2, w - 4, line1, txt_attr);
+    if (line2) xtui_puts_clipped(x + 2, y + 3, w - 4, line2, txt_attr);
     int yes_x = x + (w / 2) - 10;
     int no_x  = x + (w / 2) + 3;
-    xtui_puts(yes_x, y + 5, "[ Yes ]", XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
-    xtui_puts(no_x,  y + 5, "[ No ]",  XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_SILVER));
+    xtui_puts(yes_x,     y + 5, "  ",  yes_bar);
+    xtui_puts(yes_x + 2, y + 5, "Y",   yes_key);
+    xtui_puts(yes_x + 3, y + 5, "es  ", yes_bar);
+    xtui_puts(no_x,      y + 5, "  No  ", no_bar);
     xtui_refresh();
 
     xtui_event_t ev;
@@ -368,19 +382,24 @@ bool xtui_input_box(const char *title, const char *prompt, char *buf, int max_le
     int w = 48, h = 7;
     int x = ((int)scr_cols - w) / 2;
     int y = ((int)scr_rows - h) / 2;
-    uint8_t attr   = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE);
-    uint8_t field  = XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN);
+    uint8_t box_attr = XTUI_ATTR(XTUI_COL_CYAN,   XTUI_COL_BLACK);
+    uint8_t txt_attr = XTUI_ATTR(XTUI_COL_SILVER, XTUI_COL_BLACK);
+    uint8_t key_attr = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLACK);
+    uint8_t field    = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_CYAN);
     int len = (int)strlen(buf);
     int field_w = w - 4;
 
     xtui_event_t ev;
     while (true) {
-        xtui_fill_rect(x, y, w, h, ' ', attr);
-        xtui_draw_box(x, y, w, h, true, title, attr);
-        if (prompt) xtui_puts_clipped(x + 2, y + 2, w - 4, prompt, attr);
+        xtui_fill_rect(x, y, w, h, ' ', txt_attr);
+        xtui_draw_box(x, y, w, h, true, title, box_attr);
+        if (prompt) xtui_puts_clipped(x + 2, y + 2, w - 4, prompt, txt_attr);
         xtui_puts_clipped(x + 2, y + 3, field_w, buf, field);
         if (len < field_w) xtui_putc(x + 2 + len, y + 3, '_', field);
-        xtui_puts(x + 2, y + 5, "[Enter] OK   [Esc] Cancel", attr);
+        xtui_puts(x + 2,  y + 5, "Enter", key_attr);
+        xtui_puts(x + 7,  y + 5, " OK   ", txt_attr);
+        xtui_puts(x + 13, y + 5, "Esc", key_attr);
+        xtui_puts(x + 16, y + 5, " Cancel", txt_attr);
         xtui_refresh();
 
         while (!xtui_poll_event(&ev)) { }

@@ -427,7 +427,7 @@ static void populate_file_info(const char *dir_path, const dir_entry_t *ent) {
 
     if (ent->is_dir) {
         strcpy(view_lines[view_row_count++], "Type: FAT Directory");
-        strcpy(view_lines[view_row_count++], "Act : Enter=Open  [D]=Delete");
+        strcpy(view_lines[view_row_count++], "Act : Enter=Open  D=Delete");
         return;
     }
 
@@ -474,7 +474,7 @@ static void populate_file_info(const char *dir_path, const dir_entry_t *ent) {
             }
         }
         snprintf(view_lines[view_row_count++], 64, "EOL : %s", eol);
-        strcpy(view_lines[view_row_count++], "Act : Enter=Text  [H]=Hex");
+        strcpy(view_lines[view_row_count++], "Act : Enter=Text  H=Hex");
     }
 
     if (got > 0) {
@@ -981,6 +981,82 @@ static void navigate_dir(dir_pane_t *dp, xtui_list_t *lst, const char *subdir) {
     lst->sel_index  = 0;
 }
 
+static void draw_menu_bar(int cols) {
+    static const struct {
+        char        key;
+        const char *rest;
+    } items[] = {
+        { 'C', "opy "   },
+        { 'M', "ove "   },
+        { 'D', "el "    },
+        { 'R', "en "    },
+        { 'K', "Dir "   },
+        { 'N', "ew "    },
+        { 'E', "dit "   },
+        { 'G', "et "    },
+        { 'S', "end "   },
+        { 'V', "iew "   },
+        { 'H', "ex "    },
+        { 'I', "nfo "   },
+        { '!', "Sh "    },
+        { 'Q', "uit"    }
+    };
+
+    uint8_t bar_attr = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_CYAN);
+    uint8_t key_attr = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_CYAN);
+    int x = 1;
+
+    xtui_fill_rect(0, 0, cols, 1, ' ', bar_attr);
+    for (int i = 0; i < (int)(sizeof(items) / sizeof(items[0])); i++) {
+        if (x >= cols - 1) break;
+        xtui_putc(x++, 0, items[i].key, key_attr);
+        const char *p = items[i].rest;
+        while (*p && x < cols - 1) {
+            xtui_putc(x++, 0, *p++, bar_attr);
+        }
+    }
+}
+
+static void draw_bar_str(int *x, int y, int max_x, const char *s, uint8_t attr) {
+    while (*s && *x < max_x) {
+        xtui_putc((*x)++, y, *s++, attr);
+    }
+}
+
+static void draw_bar_key(int *x, int y, int max_x, const char *key, const char *label,
+                         uint8_t key_attr, uint8_t bar_attr) {
+    draw_bar_str(x, y, max_x, key, key_attr);
+    draw_bar_str(x, y, max_x, label, bar_attr);
+}
+
+static void draw_status_bar(int cols, int rows, bool right_is_dir, const char *mode_tag) {
+    uint8_t bar_attr = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_CYAN);
+    uint8_t key_attr = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_CYAN);
+    int y = rows - 1;
+    int max_x = cols - 1;
+    int x = 1;
+    char seg[96];
+
+    xtui_fill_rect(0, y, cols, 1, ' ', bar_attr);
+
+    if (right_is_dir) {
+        snprintf(seg, sizeof(seg), "L:%s (%d) | R:%s (%d) | ",
+                 left_pane.path, left_pane.count, right_pane.path, right_pane.count);
+        draw_bar_str(&x, y, max_x, seg, bar_attr);
+        draw_bar_key(&x, y, max_x, "Tab", ":Pane ", key_attr, bar_attr);
+        draw_bar_key(&x, y, max_x, "Ent", ":Open ", key_attr, bar_attr);
+        draw_bar_key(&x, y, max_x, "X",   ":Run",   key_attr, bar_attr);
+    } else {
+        snprintf(seg, sizeof(seg), "L:%s (%d) | %s (%s) | ",
+                 left_pane.path, left_pane.count, active_file, mode_tag);
+        draw_bar_str(&x, y, max_x, seg, bar_attr);
+        draw_bar_key(&x, y, max_x, "V", ":Dir ",  key_attr, bar_attr);
+        draw_bar_key(&x, y, max_x, "H", ":Hex ",  key_attr, bar_attr);
+        draw_bar_key(&x, y, max_x, "I", ":Info",  key_attr, bar_attr);
+    }
+}
+
+
 void kmain(void) {
     xtui_init();
     
@@ -1026,21 +1102,8 @@ void kmain(void) {
 	                       (view_mode == VIEW_INFO) ? "INF" :
 	                       (view_is_md)             ? "MD " : "TXT";
 
-        xtui_fill_rect(0, 0, cols, 1, ' ', XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
-	xtui_puts_clipped(1, 0, cols - 2,
-	                  "[C]py [M]ov [D]el [R]en [K]Dr [N]ew [E]dt [G]et [S]nd [V]w [H]x [I]nf [!]Sh [Q]t",
-	                  XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN));
-
-        xtui_fill_rect(0, rows - 1, cols, 1, ' ', XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE));
-        char status[112];
-        if (right_is_dir) {
-            snprintf(status, sizeof(status), "L:%s (%d) | R:%s (%d) [DIR] | TAB:Pane  Enter:Open  [X]:Run",
-                     left_pane.path, left_pane.count, right_pane.path, right_pane.count);
-        } else {
-            snprintf(status, sizeof(status), "L:%s (%d) | View:%s [%s] | [V]:Dual-Dir  [H]:Hex  [I]:Info",
-                     left_pane.path, left_pane.count, active_file, mode_tag);
-        }
-        xtui_puts_clipped(1, rows - 1, cols - 2, status, XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLUE));
+      	draw_menu_bar(cols);
+        draw_status_bar(cols, rows, right_is_dir, mode_tag);
 
 	xtui_list_draw(&left_list);
 	xtui_list_draw(&right_list);
