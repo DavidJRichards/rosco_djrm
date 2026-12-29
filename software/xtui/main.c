@@ -15,11 +15,15 @@
 extern void debug_init(void);
 #include "rosco_delay.h"
 #include "mon_cmd.h"
+#include "xedit_core.h"
+#include "forth_scr_edit.h"
 
 
 #define MAX_FILES     256
 #define VIEW_BUF_SIZE 16384
 #define MAX_VIEW_ROWS 512
+
+static bool        view_is_scr = false;
 
 typedef enum {
     VIEW_DIR  = 0,
@@ -226,8 +230,13 @@ static void run_sd_binary(const char *full_path, const dir_entry_t *ent) {
     }
 
     bool was_60 = (xtui_rows() == 60);
+    (void)was_60;
     xtui_shutdown();
     launch_and_return(load_addr);
+    while (mcCheckInput()) {
+        (void)mcInputchar();
+    }
+
 }
 
 static void view_xra_fullscreen(const char *full_path) {
@@ -717,12 +726,42 @@ static void rebuild_view_lines(int pane_w) {
         return;
     }
 
-    view_is_md = (has_ext_ci(active_file, "MD") || has_ext_ci(active_file, "MMD"));
+    view_is_md  = (has_ext_ci(active_file, "MD") || has_ext_ci(active_file, "MMD"));
+    view_is_scr = has_ext_ci(active_file, "SCR");
     bool in_code_block = false;
     bool in_table      = false;
+    int  scr_line_idx  = 0;
 
     uint32_t i = 0;
     while (i < view_len && view_row_count < MAX_VIEW_ROWS) {
+        if (view_is_scr) {
+            if ((scr_line_idx % 16) == 0 && view_row_count < MAX_VIEW_ROWS) {
+                snprintf(view_lines[view_row_count], 256,
+                         "\xC4\xC4 SCR #%d \xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4\xC4",
+                         scr_line_idx / 16);
+                view_attrs[view_row_count++] = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLACK);
+                if (view_row_count >= MAX_VIEW_ROWS) break;
+            }
+            char *dst = view_lines[view_row_count];
+            view_attrs[view_row_count] = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLACK);
+            view_row_count++;
+            int col = snprintf(dst, 256, "%02d: ", scr_line_idx % 16);
+            while (i < view_len) {
+                uint8_t raw_b = view_buf[i];
+                if (raw_b == '\r') {
+                    i++;
+                    if (i < view_len && view_buf[i] == '\n') i++;
+                    break;
+                }
+                if (raw_b == '\n') { i++; break; }
+                uint8_t ch = next_view_cp437(&i);
+                if (ch != 0 && col < 254) dst[col++] = (char)ch;
+            }
+            dst[col] = '\0';
+            scr_line_idx++;
+            continue;
+        }
+
         if (!view_is_md) {
             char *dst = view_lines[view_row_count];
             view_attrs[view_row_count] = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLACK);
@@ -1100,6 +1139,7 @@ void kmain(void) {
 	const char *mode_tag = (view_mode == VIEW_DIR)  ? "DIR" :
 	                       (view_mode == VIEW_HEX)  ? "HEX" :
 	                       (view_mode == VIEW_INFO) ? "INF" :
+	                       (view_is_scr)            ? "SCR" :
 	                       (view_is_md)             ? "MD " : "TXT";
 
       	draw_menu_bar(cols);
@@ -1338,15 +1378,50 @@ void kmain(void) {
             } else {
                 char path[160];
                 build_child_path(path, sizeof(path), src_dp->path, sel->name);
-                if (xtui_edit_file(path, sel->size, sel->cluster, read_by_cluster)) {
+                bool is_scr = has_ext_ci(sel->name, "SCR");
+                uint16_t scr_num = 1U;
+                bool proceed = true;
+
+                if (is_scr) {
+                    char num_buf[16] = "1";
+                    if (view_mode == VIEW_TXT && view_is_scr && strcmp(active_file, path) == 0 && right_list.sel_index >= 17) {
+                        snprintf(num_buf, sizeof(num_buf), "%d", right_list.sel_index / 17);
+                    }
+                    if (xtui_input_box("FORTH Screen Editor", "Screen number (1+):", num_buf, sizeof(num_buf))) {
+                        int v = 0;
+                        for (size_t k = 0; num_buf[k] >= '0' && num_buf[k] <= '9'; k++) {
+                            v = v * 10 + (num_buf[k] - '0');
+                        }
+                        scr_num = (uint16_t)v;
+                    } else {
+                        proceed = false;
+                    }
+                }
+
+                if (proceed) {
+                    bool was_60 = (xtui_rows() == 60);
+                    xtui_shutdown();
+                    if (is_scr) {
+                        forth_screen_editor_file(path, scr_num);
+                    } else {
+                        (void)xedit_text_file(path, cols, rows);
+                    }
+                    while (mcCheckInput()) {
+                        (void)mcInputchar();
+                    }
+                    printf("\033c");
+                    if (was_60) {
+                        printf("\033)\033[2J\033[H");
+                    }
+                    xtui_init();
                     load_dir_pane(&left_pane);
                     load_dir_pane(&right_pane);
                     left_list.item_count  = left_pane.count;
                     right_list.item_count = right_pane.count;
-                }
-                if (view_mode != VIEW_DIR) {
-                    open_file_preview(path, sel, rght_w);
-                    right_list.item_count = view_row_count;
+                    if (view_mode != VIEW_DIR) {
+                        open_file_preview(path, sel, rght_w);
+                        right_list.item_count = view_row_count;
+                    }
                 }
             }
         }

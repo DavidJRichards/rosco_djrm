@@ -1,4 +1,5 @@
-SUBDIRS = kemojo_ikbd libikbd_mouse mouse_demo memmon xclock tetris sound_test kaleido flash_memmon xtui sdtest xview
+SUBDIRS = kemojo_ikbd libikbd_mouse mouse_demo memmon xclock tetris sound_test kaleido flash_memmon xtui sdtest xview xedit figforth x3d exptest disasm mmu_explore
+
 DIST_DIR = dist
 SD_DIR   = $(DIST_DIR)/sdcard
 STAMP   := $(shell date +%Y%m%d-%H%M)
@@ -14,18 +15,23 @@ lib:
 	$(MAKE) -C libikbd_mouse
 
 apps: lib
-	$(MAKE) -C mouse_demo
-	$(MAKE) -C memmon
-	$(MAKE) -C memmon rom
-	$(MAKE) -C xclock
-	$(MAKE) -C tetris
-	$(MAKE) -C sound_test
-	$(MAKE) -C kaleido
+	$(MAKE) -C memmon all rom
+	$(MAKE) -C xtui all rom
+	$(MAKE) -C xedit
+	$(MAKE) -C figforth
 	$(MAKE) -C flash_memmon
-	$(MAKE) -C xtui
-	$(MAKE) -C xtui rom
-	$(MAKE) -C sdtest
+	$(MAKE) -C kemojo_ikbd
 	$(MAKE) -C xview
+	$(MAKE) -C xclock
+	$(MAKE) -C x3d
+	$(MAKE) -C exptest
+	$(MAKE) -C disasm
+	$(MAKE) -C mmu_explore
+	$(MAKE) -C sdtest
+	$(MAKE) -C sound_test
+	$(MAKE) -C mouse_demo
+	$(MAKE) -C tetris
+	$(MAKE) -C kaleido
 
 stage: all
 	rm -rf $(SD_DIR)
@@ -44,6 +50,12 @@ stage: all
 	cp -f xtui/xtui_rom.bin             $(SD_DIR)/XTUI_R.BIN
 	cp -f sdtest/sdtest.bin             $(SD_DIR)/SDTEST.BIN
 	cp -f xview/xview.bin               $(SD_DIR)/XVIEW.BIN
+	cp -f xedit/xedit.bin               $(SD_DIR)/XEDIT.BIN
+	cp -f figforth/figforth.bin         $(SD_DIR)/FIGFORTH.BIN
+	cp -f x3d/x3d.bin                   $(SD_DIR)/X3D.BIN
+	cp -f exptest/exptest.bin           $(SD_DIR)/EXPTEST.BIN
+	cp -f disasm/disasm.bin             $(SD_DIR)/DISASM.BIN
+	cp -f mmu_explore/mmu_explore.bin   $(SD_DIR)/MMUEXP.BIN
 	@echo "Staged SD card files in $(SD_DIR)/"
 
 release: all
@@ -67,6 +79,12 @@ release: all
 	cp -f xtui/xtui_rom.bin             $(SD_DIR)/XTUI_R.BIN
 	cp -f sdtest/sdtest.bin             $(SD_DIR)/SDTEST.BIN
 	cp -f xview/xview.bin               $(SD_DIR)/XVIEW.BIN
+	cp -f xedit/xedit.bin               $(SD_DIR)/XEDIT.BIN
+	cp -f figforth/figforth.bin         $(SD_DIR)/FIGFORTH.BIN
+	cp -f x3d/x3d.bin                   $(SD_DIR)/X3D.BIN
+	cp -f exptest/exptest.bin           $(SD_DIR)/EXPTEST.BIN
+	cp -f disasm/disasm.bin             $(SD_DIR)/DISASM.BIN
+	cp -f mmu_explore/mmu_explore.bin   $(SD_DIR)/MMUEXP.BIN
 	cd $(SD_DIR) && zip -q ../rosco-djrm-$(STAMP).zip *.BIN *.XRA
 	git tag -a "$(TAG)" -m "Release snapshot $(TAG)"
 	git push origin HEAD --tags
