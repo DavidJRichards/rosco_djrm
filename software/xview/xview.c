@@ -7,6 +7,7 @@
 #include <machine.h>
 #include "xosera_m68k_api.h"
 #include "xra_view.h"
+#include "xtui_rom_api.h"
 
 #define MAX_FILES    128
 #define MAX_NAME_LEN 64
@@ -157,18 +158,16 @@ int kmain(void) {
             }
         }
 
-	if (choice >= 1 && choice <= file_count) {
-		char path_buf[MAX_NAME_LEN + 4];
-		snprintf(path_buf, sizeof(path_buf), "/%s", file_list[choice - 1]);
-		xra_view_status_t st = xra_view_file(path_buf);
-		if (st != XRA_VIEW_OK) {
-		    printf("Error (%d) viewing %s. Press any key...\r\n", (int)st, path_buf);
-		    mcReadchar();
-		}
-	}
-	else {
-            printf("Invalid selection. Press any key...\r\n");
-            mcReadchar();
+        if (choice >= 1 && choice <= file_count) {
+            char path_buf[MAX_NAME_LEN + 4];
+            snprintf(path_buf, sizeof(path_buf), "/%s", file_list[choice - 1]);
+            const xtui_rom_api_t *rom = xtui_rom_get_api();
+            xra_view_status_t st = rom ? (xra_view_status_t)rom->view_xra_file(path_buf)
+                                       : xra_view_file(path_buf);
+            if (st != XRA_VIEW_OK) {
+                printf("Error (%d) viewing %s. Press any key...\r\n", (int)st, path_buf);
+                mcReadchar();
+            }
         }
     }
 

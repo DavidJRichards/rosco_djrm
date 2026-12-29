@@ -9,6 +9,7 @@
 #include "xosera_m68k_api.h"
 #include "../common/edit/xedit_core.h"
 #include "../common/edit/forth_scr_edit.h"
+#include "xtui_rom_api.h"
 
 #define VDB_XOSERA_BASE_ADDR 0x0000117CUL
 
@@ -96,14 +97,21 @@ int kmain(void) {
         strcpy(path, tmp);
     }
 
+    const xtui_rom_api_t *rom = xtui_rom_get_api();
+    if (rom) {
+        mcPrint("[Using XTUI ROM API v1.0]\r\n");
+    }
+
     if (has_scr_ext(path)) {
         mcPrint("FORTH Screen # (default 1): ");
         char num_str[16];
         read_line(num_str, sizeof(num_str));
         uint16_t scr = (num_str[0] != '\0') ? (uint16_t)atoi(num_str) : 1U;
-        forth_screen_editor_file(path, scr);
+        if (rom) rom->edit_forth_screen(path, scr);
+        else     forth_screen_editor_file(path, scr);
     } else {
-        (void)xedit_text_file(path, cols, rows);
+        if (rom) (void)rom->edit_text_file(path, cols, rows);
+        else     (void)xedit_text_file(path, cols, rows);
     }
 
     return 0;

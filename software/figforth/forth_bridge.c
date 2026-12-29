@@ -7,6 +7,7 @@
 #include <sdfat.h>
 #include "xosera_m68k_api.h"
 #include "forth_scr_edit.h"
+#include "xtui_rom_api.h"
 
 #define SCR_FILE_PATH   "/FORTH.SCR"
 #define SCR_LINES       16
@@ -35,10 +36,20 @@ void forth_c_init(void) {
 }
 
 void forth_rw_block(uint8_t *addr, uint16_t blk, uint16_t is_read) {
+    const xtui_rom_api_t *rom = xtui_rom_get_api();
+    if (rom) {
+        rom->rw_forth_block(active_scr_file, addr, blk, is_read);
+        return;
+    }
     forth_rw_block_file(active_scr_file, addr, blk, is_read);
 }
 
 void forth_screen_editor(uint16_t scr_num) {
+    const xtui_rom_api_t *rom = xtui_rom_get_api();
+    if (rom) {
+        rom->edit_forth_screen(active_scr_file, scr_num);
+        return;
+    }
     forth_screen_editor_file(active_scr_file, scr_num);
 }
 
