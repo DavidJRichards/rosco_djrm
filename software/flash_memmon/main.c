@@ -9,11 +9,17 @@
 #define EROM_BASE         (ROM_BASE)
 #define OROM_BASE         (ROM_BASE + 1UL)
 
-#define MEMMON_OFFSET     0x00050000UL  /* 0x00E50000, Sector 40, max 128 KB */
+#define BIOS_OFFSET       0x00000000UL  /* 0x00E00000, Sectors 0..39, max 320 KB */
+#define BIOS_MAX_SIZE     0x00050000UL
+
+#define MEMMON_OFFSET     0x00050000UL  /* 0x00E50000, Sectors 40..55, max 128 KB */
 #define MEMMON_MAX_SIZE   0x00020000UL
 
-#define XTUI_OFFSET       0x00070000UL  /* 0x00E70000, Sector 56, max 256 KB */
+#define XTUI_OFFSET       0x00070000UL  /* 0x00E70000, Sectors 56..87, max 256 KB */
 #define XTUI_MAX_SIZE     0x00040000UL
+
+#define EMUTOS_OFFSET_EB  0x000B0000UL  /* 0x00EB0000, Sectors 88..127, max 320 KB */
+#define EMUTOS_OFFSET_EC  0x000C0000UL  /* 0x00EC0000, Sectors 96..127, max 256 KB */
 
 extern char _end[];
 
@@ -38,7 +44,7 @@ int kmain(void) {
     SSTDeviceId even, odd;
     uint8_t *buffer = (uint8_t *)&_end;
 
-    printf("\nrosco_m68k Dual-Slot SST Flash ROM Utility\n");
+    printf("\nrosco_m68k Multi-Slot SST Flash ROM Utility\n");
     printf("==========================================\n\n");
 
     uint8_t intr_mask = mcDisableInterrupts();
@@ -55,17 +61,22 @@ int kmain(void) {
     }
 
     printf("Select image to flash:\n");
-    printf("  [1] /MEMMON_R.BIN -> 0x00E50000 (max 128 KB)\n");
-    printf("  [2] /XTUI_R.BIN   -> 0x00E70000 (max 256 KB)\n");
+    printf("  [1] /MEMMON_R.BIN   -> 0x00E50000 (max 128 KB)\n");
+    printf("  [2] /XTUI_R.BIN     -> 0x00E70000 (max 256 KB)\n");
+    printf("  [3] /EMUTOS.BIN     -> 0x00EB0000 / 0x00EC0000 (max 320 KB)\n");
+    printf("  [4] /ROSCO_M68K.BIN -> 0x00E00000 Boot BIOS (max 320 KB)\n");
     printf("  [Q] Quit\n");
-    printf("Choice [1/2/Q]: ");
+    printf("Choice [1-4/Q]: ");
 
     char sel = mcReadchar();
     printf("%c\n\n", sel);
 
     const char *fname = NULL;
+    const char *alt_fname = NULL;
     uint32_t target_offset = 0;
     uint32_t max_size = 0;
+    bool is_emutos = false;
+    bool is_bios   = false;
 
     if (sel == '1') {
         fname = "/MEMMON_R.BIN";
@@ -75,6 +86,18 @@ int kmain(void) {
         fname = "/XTUI_R.BIN";
         target_offset = XTUI_OFFSET;
         max_size = XTUI_MAX_SIZE;
+    } else if (sel == '3') {
+        fname = "/EMUTOS.BIN";
+        alt_fname = "/EMUTOS_R.BIN";
+        target_offset = EMUTOS_OFFSET_EB;
+        max_size = 0x00050000UL;
+        is_emutos = true;
+    } else if (sel == '4') {
+        fname = "/ROSCO_M68K.BIN";
+        alt_fname = "/BIOS.BIN";
+        target_offset = BIOS_OFFSET;
+        max_size = BIOS_MAX_SIZE;
+        is_bios = true;
     } else {
         printf("Aborted.\n");
         return 0;
@@ -86,6 +109,10 @@ int kmain(void) {
     }
 
     FL_FILE *f = fl_fopen(fname, "r");
+    if (!f && alt_fname) {
+        f = fl_fopen(alt_fname, "r");
+        if (f) fname = alt_fname;
+    }
     if (!f) {
         printf("ERROR: %s not found on SD card.\n", fname);
         return 1;
@@ -110,10 +137,28 @@ int kmain(void) {
     }
     fl_fclose(f);
 
+    /* Auto-detect EmuTOS link base (0x00EC0000 vs 0x00EB0000) from reset PC at bytes 4..7 */
+    if (is_emutos && sz >= 8) {
+        uint32_t reset_pc = ((uint32_t)buffer[4] << 24) | ((uint32_t)buffer[5] << 16) |
+                            ((uint32_t)buffer[6] << 8)  |  (uint32_t)buffer[7];
+        if ((reset_pc & 0xFFFF0000UL) == 0x00EC0000UL) {
+            target_offset = EMUTOS_OFFSET_EC;
+            max_size = 0x00040000UL;
+            if (sz > max_size) {
+                printf("ERROR: %s (%lu bytes) exceeds 256 KB slot at 0x00EC0000.\n",
+                       fname, (unsigned long)sz);
+                return 1;
+            }
+        }
+    }
+
     uint32_t target_addr  = ROM_BASE + target_offset;
     uint32_t start_sector = target_offset / (SST_SECT_SIZE * 2UL);
     uint32_t end_sector   = start_sector + ((sz + 8191UL) / 8192UL) - 1;
 
+    if (is_bios) {
+        printf("WARNING: Replacing primary boot BIOS at 0x00E00000!\n");
+    }
     printf("Loaded %s (%lu bytes). Press 'Y' to flash 0x%08lX: ",
            fname, (unsigned long)sz, (unsigned long)target_addr);
     char c = mcReadchar();

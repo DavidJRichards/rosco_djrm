@@ -1,5 +1,4 @@
-SUBDIRS = kemojo_ikbd libikbd_mouse mouse_demo memmon xclock tetris sound_test kaleido flash_memmon xtui sdtest xview xedit figforth x3d exptest disasm mmu_explore
-
+SUBDIRS = kemojo_ikbd libikbd_mouse mouse_demo memmon xclock tetris sound_test kaleido flash_memmon xtui sdtest xview xedit figforth xkermit x3d exptest disasm mmu_explore
 DIST_DIR = dist
 SD_DIR   = $(DIST_DIR)/sdcard
 STAMP   := $(shell date +%Y%m%d-%H%M)
@@ -32,7 +31,8 @@ apps: lib
 	$(MAKE) -C mouse_demo
 	$(MAKE) -C tetris
 	$(MAKE) -C kaleido
-
+	$(MAKE) -C xkermit
+	
 stage: all
 	rm -rf $(SD_DIR)
 	mkdir -p $(SD_DIR)
@@ -56,6 +56,8 @@ stage: all
 	cp -f exptest/exptest.bin           $(SD_DIR)/EXPTEST.BIN
 	cp -f disasm/disasm.bin             $(SD_DIR)/DISASM.BIN
 	cp -f mmu_explore/mmu_explore.bin   $(SD_DIR)/MMUEXP.BIN
+	cp -f xkermit/xkermit.bin           $(SD_DIR)/XKERMIT.BIN
+	
 	@echo "Staged SD card files in $(SD_DIR)/"
 
 release: all
@@ -85,6 +87,7 @@ release: all
 	cp -f exptest/exptest.bin           $(SD_DIR)/EXPTEST.BIN
 	cp -f disasm/disasm.bin             $(SD_DIR)/DISASM.BIN
 	cp -f mmu_explore/mmu_explore.bin   $(SD_DIR)/MMUEXP.BIN
+	cp -f xkermit/xkermit.bin           $(SD_DIR)/XKERMIT.BIN
 	cd $(SD_DIR) && zip -q ../rosco-djrm-$(STAMP).zip *.BIN *.XRA
 	git tag -a "$(TAG)" -m "Release snapshot $(TAG)"
 	git push origin HEAD --tags

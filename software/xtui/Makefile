@@ -5,7 +5,7 @@ MON_DIR=../common/mon
 MEMMON_DIR=../memmon
 HW_DIR=../rosco_hw
 
-SOURCES=main.c xtui.c xedit_core.c forth_scr_edit.c xtui_kermit.c $(KERM_DIR)/kermit.c \
+SOURCES=main.c xtui.c xedit_core.c xra_view.c forth_scr_edit.c xtui_kermit.c $(KERM_DIR)/kermit.c \
         $(MON_DIR)/mon_cmd.c \
         $(HW_DIR)/rosco_i2c.c $(HW_DIR)/rosco_rtc_ee.c $(HW_DIR)/rosco_time.c \
         $(HW_DIR)/rosco_delay.c \

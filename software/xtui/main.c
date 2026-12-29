@@ -17,7 +17,7 @@ extern void debug_init(void);
 #include "mon_cmd.h"
 #include "xedit_core.h"
 #include "forth_scr_edit.h"
-
+#include "xra_view.h"
 
 #define MAX_FILES     256
 #define VIEW_BUF_SIZE 16384
@@ -47,13 +47,6 @@ typedef struct {
     int         count;
 } dir_pane_t;
 
-typedef struct {
-    char     magic[4];   /* "XRAW" */
-    uint16_t width;      /* 320 or 424 */
-    uint16_t height;     /* 240 */
-    uint8_t  reserved[8];
-} xraw_header_t;
-
 static dir_pane_t  left_pane  = { .path = "/", .count = 0 };
 static dir_pane_t  right_pane = { .path = "/", .count = 0 };
 
@@ -67,14 +60,7 @@ static int         view_row_count = 0;
 static view_mode_t view_mode = VIEW_DIR;
 static char        active_file[64] = "(None)";
 
-static uint16_t    xra_palette[256];
-static uint16_t    xra_chunk[4096];
 static uint8_t     copy_buf[16384];
-
-static const uint16_t ansi_colors[16] = {
-    0x0000, 0x000a, 0x00a0, 0x00aa, 0x0a00, 0x0a0a, 0x0aa0, 0x0aaa,
-    0x0555, 0x055f, 0x05f5, 0x05ff, 0x0f55, 0x0f5f, 0x0ff5, 0x0fff
-};
 
 extern void launch_and_return(uint8_t *entry);
 extern int fatfs_init(struct fatfs *fs);
@@ -239,120 +225,6 @@ static void run_sd_binary(const char *full_path, const dir_entry_t *ent) {
 
 }
 
-static void view_xra_fullscreen(const char *full_path) {
-    xv_prep();
-    FILE *f = open_sd_file(full_path, "rb");
-    if (!f) {
-        xtui_message_box("XRA Viewer", "Cannot open image:", full_path);
-        return;
-    }
-
-    xraw_header_t hdr;
-    if (fl_fread(&hdr, 1, sizeof(hdr), f) != sizeof(hdr) ||
-        hdr.magic[0] != 'X' || hdr.magic[1] != 'R' ||
-        hdr.magic[2] != 'A' || hdr.magic[3] != 'W' ||
-        (hdr.width != 320 && hdr.width != 424) || hdr.height != 240) {
-        fl_fclose(f);
-        xtui_message_box("XRA Viewer", "Invalid XRAW image header:", full_path);
-        return;
-    }
-
-    fl_fread(xra_palette, 1, 512, f);
-
-    uint16_t orig_width     = xosera_vid_width();
-    uint16_t orig_tile_ctrl = xreg_getw(PA_TILE_CTRL);
-
-    uint16_t target_w = (hdr.width == 424) ? 848 : 640;
-    if (xosera_vid_width() != target_w) {
-        uint8_t cfg = (hdr.width == 424) ? XINIT_CONFIG_848x480 : XINIT_CONFIG_640x480;
-        if (!xosera_init(cfg)) {
-            fl_fclose(f);
-            xtui_message_box("XRA Viewer", "Xosera mode init failed", full_path);
-            return;
-        }
-    }
-
-    xwait_not_vblank();
-    xwait_vblank();
-
-    xreg_setw(PA_GFX_CTRL, 0x0080);
-    xreg_setw(PB_GFX_CTRL, 0x0080);
-    xreg_setw(VID_CTRL, 0x0000);
-    xreg_setw(VID_LEFT, 0);
-    xreg_setw(VID_RIGHT, xosera_vid_width());
-
-    xmem_setw_next_addr(XR_COLOR_A_ADDR);
-    for (uint16_t i = 0; i < 256; i++) {
-        xmem_setw_next(xra_palette[i]);
-    }
-
-    xm_setbl(SYS_CTRL, 0x0F);
-    uint32_t bytes_remaining = (uint32_t)hdr.width * hdr.height;
-    xm_setw(WR_INCR, 0x0001);
-    xm_setw(WR_ADDR, 0x0000);
-    while (bytes_remaining > 0) {
-        size_t to_read   = (bytes_remaining > 8192U) ? 8192U : bytes_remaining;
-        size_t bytes_got = fl_fread(xra_chunk, 1, to_read, f);
-        if (bytes_got == 0) break;
-        size_t words_got = bytes_got >> 1;
-        for (size_t i = 0; i < words_got; i++) {
-            xm_setw(DATA, xra_chunk[i]);
-        }
-        bytes_remaining -= (uint32_t)bytes_got;
-    }
-    fl_fclose(f);
-
-    xreg_setw(PA_TILE_CTRL, 0x000F);
-    xreg_setw(PA_DISP_ADDR, 0x0000);
-    xreg_setw(PA_LINE_LEN, hdr.width / 2);
-    xreg_setw(PA_HV_FSCALE, 0x0000);
-    xreg_setw(PA_H_SCROLL, 0x0000);
-    xreg_setw(PA_V_SCROLL, 0x0000);
-
-    xwait_vblank();
-    xreg_setw(PA_GFX_CTRL, 0x0065);
-
-    (void)mcReadchar();
-
-    xm_setbh(SYS_CTRL, 0x07);
-    xreg_setw(COPP_CTRL, 0x0000);
-    xm_setbl(INT_CTRL, INT_CTRL_CLEAR_ALL_F);
-
-    if (xosera_vid_width() != orig_width) {
-        uint8_t orig_cfg = (orig_width == 848) ? XINIT_CONFIG_848x480 : XINIT_CONFIG_640x480;
-        xosera_init(orig_cfg);
-    }
-
-    xwait_not_vblank();
-    xwait_vblank();
-
-    xreg_setw(VID_CTRL, 0x0008);
-    xreg_setw(VID_LEFT, 0);
-    xreg_setw(VID_RIGHT, xosera_vid_width());
-
-    xreg_setw(PA_GFX_CTRL, 0x0000);
-    xreg_setw(PA_TILE_CTRL, orig_tile_ctrl);
-    xreg_setw(PA_DISP_ADDR, 0x0000);
-    xreg_setw(PA_LINE_LEN, xosera_vid_width() / 8);
-    xreg_setw(PA_HV_FSCALE, 0x0000);
-    xreg_setw(PA_H_SCROLL, 0x0000);
-    xreg_setw(PA_V_SCROLL, 0x0000);
-    xreg_setw(PB_GFX_CTRL, 0x0080);
-
-    xmem_setw_next_addr(XR_COLOR_A_ADDR);
-    for (uint16_t i = 0; i < 16; i++) {
-        xmem_setw_next(ansi_colors[i]);
-    }
-
-    while (mcCheckchar()) {
-        (void)mcReadchar();
-    }
-    printf("\033c");
-    if ((orig_tile_ctrl & 0x000FU) == 0x0007U) {
-        printf("\033)\033[2J\033[H");
-    }
-    xtui_init();
-}
 
 static FL_DIR dirstat;
 static union {
@@ -1095,6 +967,41 @@ static void draw_status_bar(int cols, int rows, bool right_is_dir, const char *m
     }
 }
 
+void xtui_rom_mon_shell(void) {
+    static bool mon_hw_inited = false;
+    bool was_60 = (xtui_rows() == 60);
+    xtui_shutdown();
+
+    if (!mon_hw_inited) {
+        rdelay_calibrate();
+        debug_init();
+        mon_hw_inited = true;
+    }
+
+    mon_state_t mst;
+    mon_init(&mst);
+    e68SetDisplayOpt(E68K_DISPLAY_PROMPT_OFF);
+    e68SetEcho(true);
+    e68Println("xtui Monitor Shell ('?' for help, 'q' to return)");
+
+    char cmd_buf[256];
+    while (!mst.quit_requested) {
+        e68Print("xtui> ");
+        uint16_t clen = mon_readline(cmd_buf, sizeof(cmd_buf));
+        if (clen >= sizeof(cmd_buf)) clen = sizeof(cmd_buf) - 1;
+        cmd_buf[clen] = '\0';
+        (void)mon_exec_line(&mst, cmd_buf);
+    }
+
+    while (mcCheckchar()) {
+        (void)mcReadchar();
+    }
+    printf("\033c");
+    if (was_60) {
+        printf("\033)\033[2J\033[H");
+    }
+    xtui_init();
+}
 
 void kmain(void) {
     xtui_init();
@@ -1441,45 +1348,12 @@ void kmain(void) {
     }
     
 } else if (ev.type == EV_KEY_CHAR && ev.ch == '!') {
-    static bool mon_hw_inited = false;
-    bool was_60 = (xtui_rows() == 60);
-    xtui_shutdown();
-
-    if (!mon_hw_inited) {
-        rdelay_calibrate();
-        debug_init();
-        mon_hw_inited = true;
-    }
-
-    mon_state_t mst;
-    mon_init(&mst);
-    e68SetDisplayOpt(E68K_DISPLAY_PROMPT_OFF);
-    e68SetEcho(true);
-    e68Println("xtui Monitor Shell ('?' for help, 'q' to return to xtui)");
-
-    char cmd_buf[256];
-    while (!mst.quit_requested) {
-        e68Print("xtui> ");
-        uint16_t clen = mon_readline(cmd_buf, sizeof(cmd_buf));
-        if (clen >= sizeof(cmd_buf)) clen = sizeof(cmd_buf) - 1;
-        cmd_buf[clen] = '\0';
-        (void)mon_exec_line(&mst, cmd_buf);
-    }
-
-    while (mcCheckchar()) {
-        (void)mcReadchar();
-    }
-    printf("\033c");
-    if (was_60) {
-        printf("\033)\033[2J\033[H");
-    }
-    xtui_init();
+    xtui_rom_mon_shell();
     load_dir_pane(&left_pane);
     load_dir_pane(&right_pane);
     left_list.item_count = left_pane.count;
     if (view_mode == VIEW_DIR) right_list.item_count = right_pane.count;
-    
-    
+
         } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'x' || ev.ch == 'X')) {
             if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
                 const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
@@ -1535,7 +1409,16 @@ void kmain(void) {
                         left_list.item_count = left_pane.count;
                         if (view_mode == VIEW_DIR) right_list.item_count = right_pane.count;
                     } else if (has_ext_ci(sel->name, "XRA")) {
-                        view_xra_fullscreen(path);
+			    xra_view_status_t st = xra_view_file(path);
+			    if (st == XRA_VIEW_ERR_OPEN) {
+			        xtui_message_box("XRA Viewer", "Cannot open image:", path);
+			    } else if (st == XRA_VIEW_ERR_HEADER) {
+			        xtui_message_box("XRA Viewer", "Invalid XRAW image header:", path);
+			    } else if (st == XRA_VIEW_ERR_MODE) {
+			        xtui_message_box("XRA Viewer", "Xosera mode init failed:", path);
+			    } else {
+			        xtui_init();
+			    }
                     } else {
                         open_file_preview(path, sel, rght_w);
                         right_list.item_count = view_row_count;

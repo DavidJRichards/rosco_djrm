@@ -1,0 +1,1 @@
+../common/view/xra_view.c
