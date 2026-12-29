@@ -432,6 +432,12 @@ void kmain(void) {
     uint32_t guard_sz  = (ram_top > 0x00100000UL) ? 0x10000UL : 0x4000UL;
     uint32_t tsr_base  = ram_top - guard_sz - TSR_RESERVE_SZ;
 
+    /* Quiesce hardware state that survives a warm reset (XR68C681 has no reset pin) */
+    __asm__ volatile ("move.w #0x2200, %sr");  /* Mask Level 1..2 IRQs during init */
+    *(volatile uint8_t *)0x00F0000BUL = 0x00;  /* DUART_IMR  = 0: disable all DUART IRQs */
+    *(volatile uint8_t *)0x00F0001BUL = 0x00;  /* DUART_OPCR = 0: OP0..OP7 GPIO outputs */
+    *(volatile uint8_t *)0x00F0001FUL = 0x08;  /* DUART_OPR_CLR: Red LED OFF */
+
     rdelay_calibrate();
 
     uint32_t check_base = cur_recv - (uint32_t)(tsr_efp_recvchar - tsr_blob_start);

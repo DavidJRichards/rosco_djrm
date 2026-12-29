@@ -12,6 +12,7 @@
 #include <easy68k/easy68k.h>
 #include "disasm.h"
 #include "debug.h"
+#include "symbols.h"
 
 // Full implementation details and configuration masks can be placed here.
 // Core memory reader function:

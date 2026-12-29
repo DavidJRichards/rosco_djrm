@@ -72,7 +72,7 @@ tsr_blob_start:
     clr.b   ST_KHEAD(%a0)
     clr.b   ST_KTAIL(%a0)
     clr.b   ST_LED_STATE(%a0)
-    clr.b   ST_REARM_CNT(%a0)
+    move.b  #120, ST_REARM_CNT(%a0)
     clr.l   ST_RTC_CNT(%a0)
     clr.l   RTC_CNT_RAM
     move.w  #320, ST_MOUSE_X(%a0)       | Center X (640/2)
