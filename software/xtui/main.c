@@ -26,10 +26,11 @@ extern void debug_init(void);
 static bool        view_is_scr = false;
 
 typedef enum {
-    VIEW_DIR  = 0,
-    VIEW_TXT  = 1,
-    VIEW_HEX  = 2,
-    VIEW_INFO = 3
+    VIEW_DIR    = 0,
+    VIEW_TXT    = 1,
+    VIEW_HEX    = 2,
+    VIEW_INFO   = 3,
+    VIEW_REMOTE = 4
 } view_mode_t;
 
 typedef struct {
@@ -49,6 +50,10 @@ typedef struct {
 
 static dir_pane_t  left_pane  = { .path = "/", .count = 0 };
 static dir_pane_t  right_pane = { .path = "/", .count = 0 };
+static xtui_remote_entry_t remote_files[128];
+static int                 remote_count = 0;
+static char                remote_cwd[128] = "HOST:/";
+static bool                remote_connected = false;
 
 static uint8_t     view_buf[VIEW_BUF_SIZE];
 static uint32_t    view_len = 0;
@@ -845,25 +850,23 @@ static void right_row_cb(int index, char *out_buf, int max_len, uint8_t *out_att
         return;
     }
 
-    if (index < 0 || index >= view_row_count) return;
-
-    if (view_mode == VIEW_HEX && view_len > 0) {
-        *out_attr = XTUI_ATTR(XTUI_COL_GREEN, XTUI_COL_BLACK);
-        uint32_t off = (uint32_t)index * 8U;
-        char tmp[64];
-        int pos = snprintf(tmp, sizeof(tmp), "%04X:", (unsigned)off);
-        for (uint32_t i = 0; i < 8; i++) {
-            if (off + i < view_len) pos += snprintf(tmp + pos, sizeof(tmp) - (size_t)pos, "%02X ", view_buf[off + i]);
-            else                    pos += snprintf(tmp + pos, sizeof(tmp) - (size_t)pos, "   ");
+    if (view_mode == VIEW_REMOTE) {
+        if (index < 0 || index >= remote_count) return;
+        const xtui_remote_entry_t *re = &remote_files[index];
+        if (re->is_dir) {
+            *out_attr = XTUI_ATTR(XTUI_COL_LTGREEN, XTUI_COL_BLACK);
+            snprintf(out_buf, (size_t)max_len + 1, "[%s]", re->name);
+        } else {
+            *out_attr = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLACK);
+            int name_w = max_len - 8;
+            if (name_w < 12) name_w = 12;
+            snprintf(out_buf, (size_t)max_len + 1, "%-*.*s %7lu",
+                     name_w, name_w, re->name, (unsigned long)re->size);
         }
-        for (uint32_t i = 0; i < 8 && off + i < view_len && pos < 62; i++) {
-            uint8_t c = view_buf[off + i];
-            tmp[pos++] = (c >= 32 && c < 127) ? (char)c : '.';
-        }
-        tmp[pos] = '\0';
-        snprintf(out_buf, (size_t)max_len + 1, "%s", tmp);
         return;
     }
+
+    if (index < 0 || index >= view_row_count) return;
 
     *out_attr = (view_mode == VIEW_INFO) ? XTUI_ATTR(XTUI_COL_LTCYAN, XTUI_COL_BLACK)
                                          : view_attrs[index];
@@ -909,6 +912,8 @@ static void draw_menu_bar(int cols) {
         { 'V', "iew "   },
         { 'H', "ex "    },
         { 'I', "nfo "   },
+        { 'O', "nl "    },
+        { 'P', "rt "    },
         { '!', "Sh "    },
         { 'Q', "uit"    }
     };
@@ -1003,6 +1008,20 @@ void xtui_rom_mon_shell(void) {
     xtui_init();
 }
 
+static void refresh_remote_cwd(void) {
+    char raw_pwd[120];
+    if (xtui_kermit_remote_pwd(raw_pwd, sizeof(raw_pwd))) {
+        snprintf(remote_cwd, sizeof(remote_cwd), "HOST:%s", raw_pwd);
+        mcBusywait(100000);
+    }
+}
+
+static void set_remote_title_from_pwd(const char *pwd) {
+    if (pwd && pwd[0] != '\0') {
+        snprintf(remote_cwd, sizeof(remote_cwd), "HOST:%s", pwd);
+    }
+}
+
 void kmain(void) {
     xtui_init();
     
@@ -1040,14 +1059,17 @@ void kmain(void) {
     right_list.item_count = right_pane.count;
 
     while (true) {
-        bool right_is_dir = (view_mode == VIEW_DIR);
-        right_list.title = right_is_dir ? right_pane.path : active_file;
+            bool right_is_dir = (view_mode == VIEW_DIR);
+	    right_list.title = (view_mode == VIEW_DIR)    ? right_pane.path :
+	                       (view_mode == VIEW_REMOTE) ? remote_cwd :
+	                                                    active_file;
 
-	const char *mode_tag = (view_mode == VIEW_DIR)  ? "DIR" :
-	                       (view_mode == VIEW_HEX)  ? "HEX" :
-	                       (view_mode == VIEW_INFO) ? "INF" :
-	                       (view_is_scr)            ? "SCR" :
-	                       (view_is_md)             ? "MD " : "TXT";
+            const char *mode_tag = (view_mode == VIEW_DIR)    ? "DIR" :
+                                   (view_mode == VIEW_REMOTE) ? "RMT" :
+                                   (view_mode == VIEW_HEX)    ? "HEX" :
+                                   (view_mode == VIEW_INFO)   ? "INF" :
+                                   (view_is_scr)              ? "SCR" :
+                                   (view_is_md)               ? "MD " : "TXT";
 
       	draw_menu_bar(cols);
         draw_status_bar(cols, rows, right_is_dir, mode_tag);
@@ -1092,20 +1114,41 @@ void kmain(void) {
             } else if (view_hscroll < 208) {
                 view_hscroll += 4;
             }
-        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'v' || ev.ch == 'V')) {
-            if (view_mode == VIEW_DIR) {
-                view_mode = VIEW_TXT;
-                rebuild_view_lines(rght_w);
-                right_list.item_count = view_row_count;
-                right_list.top_index  = 0;
-                right_list.sel_index  = 0;
-            } else {
-                view_mode = VIEW_DIR;
-                load_dir_pane(&right_pane);
-                right_list.item_count = right_pane.count;
-                right_list.top_index  = 0;
-                right_list.sel_index  = 0;
+    } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'v' || ev.ch == 'V')) {
+        if (view_mode == VIEW_REMOTE) {
+            if (right_list.sel_index < remote_count && !remote_files[right_list.sel_index].is_dir) {
+                const xtui_remote_entry_t *re = &remote_files[right_list.sel_index];
+                int got = xtui_kermit_remote_type(re->name, view_buf, VIEW_BUF_SIZE - 1);
+                if (got >= 0) {
+                    view_len = (uint32_t)got;
+                    snprintf(active_file, sizeof(active_file), "HOST:%s", re->name);
+                    view_mode = VIEW_TXT;
+                    rebuild_view_lines(rght_w);
+                    right_list.item_count = view_row_count;
+                    right_list.top_index  = 0;
+                    right_list.sel_index  = 0;
+                } else {
+                    xtui_message_box("Remote View Error", "Cannot stream remote file:", re->name);
+                }
             }
+        } else if (remote_connected) {
+            view_mode             = VIEW_REMOTE;
+            right_list.item_count = remote_count;
+            right_list.top_index  = 0;
+            right_list.sel_index  = 0;
+        } else if (view_mode == VIEW_DIR) {
+            view_mode = VIEW_TXT;
+            rebuild_view_lines(rght_w);
+            right_list.item_count = view_row_count;
+            right_list.top_index  = 0;
+            right_list.sel_index  = 0;
+        } else {
+            view_mode = VIEW_DIR;
+            load_dir_pane(&right_pane);
+            right_list.item_count = right_pane.count;
+            right_list.top_index  = 0;
+            right_list.sel_index  = 0;
+        }
         } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'h' || ev.ch == 'H')) {
             if (view_mode == VIEW_HEX) {
                 view_mode = VIEW_TXT;
@@ -1136,73 +1179,180 @@ void kmain(void) {
             }
             right_list.top_index = 0;
             right_list.sel_index = 0;
-        } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'c' || ev.ch == 'C' || ev.ch == 'm' || ev.ch == 'M')) {
-            bool is_move = (ev.ch == 'm' || ev.ch == 'M');
-            if (view_mode != VIEW_DIR) {
-                xtui_message_box(is_move ? "Move File" : "Copy File", "Press [V] first to open", "destination folder on right.");
-            } else if (strcmp(src_dp->path, dst_dp->path) == 0) {
-                xtui_message_box(is_move ? "Move File" : "Copy File", "Source and destination", "directories are the same!");
-            } else if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
-                const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
-                char src_path[160], dst_path[160];
-                build_child_path(src_path, sizeof(src_path), src_dp->path, sel->name);
-                build_child_path(dst_path, sizeof(dst_path), dst_dp->path, sel->name);
-
-                bool ok_go = true;
-                if (sd_file_exists(dst_path)) {
-                    ok_go = xtui_confirm_box("Overwrite File?", "Destination already exists:", dst_path);
-                }
-                if (ok_go) {
-                    uint32_t written = 0;
-                    if (copy_sd_file(src_path, sel, dst_path, &written)) {
-                        if (is_move) {
-                            if (written == sel->size) {
-                                int rc = fl_remove(src_path);
-                                if (rc != 0 && src_path[0] == '/') {
-                                    rc = fl_remove(src_path + 1);
-                                }
-                                if (rc != 0) {
-                                    xtui_message_box("Move Warning", "Copied, but could not remove:", src_path);
-                                }
-                            } else {
-                                xtui_message_box("Move Warning", "Size mismatch; kept source:", src_path);
-                            }
-                        }
-                        load_dir_pane(&left_pane);
-                        load_dir_pane(&right_pane);
-                        left_list.item_count  = left_pane.count;
-                        right_list.item_count = right_pane.count;
-                    } else {
-                        xtui_message_box(is_move ? "Move Error" : "Copy Error", "Failed writing:", dst_path);
-                    }
+    } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'o' || ev.ch == 'O')) {
+        if (view_mode == VIEW_REMOTE || remote_connected) {
+            xtui_kermit_remote_finish();
+            remote_connected = false;
+            view_mode        = VIEW_DIR;
+            load_dir_pane(&right_pane);
+            right_list.item_count = right_pane.count;
+            right_list.top_index  = 0;
+            right_list.sel_index  = 0;
+        } else if (xtui_confirm_box("Kermit Remote Host", "Run 'server' in C-Kermit on host,", "then press Y to connect:")) {
+            char pwd[120];
+            if (xtui_kermit_remote_cwd(".", pwd, sizeof(pwd))) {
+                set_remote_title_from_pwd(pwd);
+                mcBusywait(150000);
+            }
+            int cnt = xtui_kermit_remote_dir(remote_files, 128);
+            if (cnt > 0) {
+                remote_connected      = true;
+                remote_count          = cnt;
+                view_mode             = VIEW_REMOTE;
+                right_list.item_count = remote_count;
+                right_list.top_index  = 0;
+                right_list.sel_index  = 0;
+                left_list.focused     = false;
+                right_list.focused    = true;
+            } else {
+                xtui_message_box("Remote Connect Error", "No directory response from", "C-Kermit server.");
+            }
+        }
+} else if (ev.type == EV_KEY_CHAR && (ev.ch == 'p' || ev.ch == 'P')) {
+    if (!remote_connected && view_mode != VIEW_REMOTE) {
+        xtui_message_box("Remote Print", "Connect to Kermit server", "([O]nl) first to print.");
+    } else if (view_mode == VIEW_REMOTE && right_list.focused) {
+        if (right_list.sel_index < remote_count && !remote_files[right_list.sel_index].is_dir) {
+            const xtui_remote_entry_t *re = &remote_files[right_list.sel_index];
+            if (xtui_confirm_box("Remote Print", "Spool remote file to printer?", re->name)) {
+                if (xtui_kermit_remote_print(re->name)) {
+                    xtui_message_box("Remote Print OK", "Sent print request:", re->name);
+                } else {
+                    xtui_message_box("Remote Print Error", "Host printer rejected:", re->name);
                 }
             }
-    } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'd' || ev.ch == 'D')) {
-        if (src_ls->sel_index < src_dp->count) {
-            const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
-            if (strcmp(sel->name, "..") != 0) {
-                if (sel->is_dir) {
-                    xtui_message_box("Delete Folder", "Directory removal is not", "supported by libsdfat.");
+        }
+    } else if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
+        const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
+        if (xtui_confirm_box("Print Local SD File", "Upload & spool to host printer?", sel->name)) {
+            char path[160];
+            build_child_path(path, sizeof(path), src_dp->path, sel->name);
+            if (xtui_kermit_send(path, sel->name, sel->cluster, sel->size)) {
+                mcBusywait(150000);
+                if (xtui_kermit_remote_print(sel->name)) {
+                    xtui_message_box("Print OK", "Uploaded & spooled:", sel->name);
                 } else {
-                    char target[160];
-                    build_child_path(target, sizeof(target), src_dp->path, sel->name);
-                    if (xtui_confirm_box("Confirm Delete", "Permanently delete file?", target)) {
-                        int rc = fl_remove(target);
-                        if (rc != 0 && target[0] == '/') rc = fl_remove(target + 1);
-                        if (rc == 0) {
-                            load_dir_pane(src_dp);
-                            src_ls->item_count = src_dp->count;
-                            if (view_mode == VIEW_DIR && strcmp(src_dp->path, dst_dp->path) == 0) {
-                                load_dir_pane(dst_dp);
-                                dst_ls->item_count = dst_dp->count;
-                            }
-                        } else {
-                            xtui_message_box("Delete Error", "Failed to delete file:", target);
-                        }
+                    xtui_message_box("Print Error", "Uploaded, but lpr failed:", sel->name);
+                }
+                if (view_mode == VIEW_REMOTE) {
+                    mcBusywait(150000);
+                    int cnt = xtui_kermit_remote_dir(remote_files, 128);
+                    if (cnt > 0) {
+                        remote_count = cnt;
+                        right_list.item_count = remote_count;
                     }
                 }
             }
         }
+    }
+} else if (ev.type == EV_KEY_CHAR && (ev.ch == 'c' || ev.ch == 'C' || ev.ch == 'm' || ev.ch == 'M')) {
+    bool is_move = (ev.ch == 'm' || ev.ch == 'M');
+    if (view_mode == VIEW_REMOTE && !is_move) {
+        if (right_list.focused) {
+            if (right_list.sel_index < remote_count && !remote_files[right_list.sel_index].is_dir) {
+                if (xtui_kermit_remote_get(remote_files[right_list.sel_index].name, left_pane.path)) {
+                    load_dir_pane(&left_pane);
+                    left_list.item_count = left_pane.count;
+                }
+            }
+        } else if (left_list.sel_index < left_pane.count && !left_pane.files[left_list.sel_index].is_dir) {
+            const dir_entry_t *sel = &left_pane.files[left_list.sel_index];
+            char path[160];
+            build_child_path(path, sizeof(path), left_pane.path, sel->name);
+            if (xtui_kermit_send(path, sel->name, sel->cluster, sel->size)) {
+                int cnt = xtui_kermit_remote_dir(remote_files, 128);
+                if (cnt > 0) {
+                    remote_count = cnt;
+                    right_list.item_count = remote_count;
+                }
+            }
+        }
+    } else if (view_mode != VIEW_DIR) {
+        xtui_message_box(is_move ? "Move File" : "Copy File", "Press [V] first to open", "destination folder on right.");
+    } else if (strcmp(src_dp->path, dst_dp->path) == 0) {
+        xtui_message_box(is_move ? "Move File" : "Copy File", "Source and destination", "directories are the same!");
+    } else if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
+        const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
+        char src_path[160], dst_path[160];
+        build_child_path(src_path, sizeof(src_path), src_dp->path, sel->name);
+        build_child_path(dst_path, sizeof(dst_path), dst_dp->path, sel->name);
+
+        bool ok_go = true;
+        if (sd_file_exists(dst_path)) {
+            ok_go = xtui_confirm_box("Overwrite File?", "Destination already exists:", dst_path);
+        }
+        if (ok_go) {
+            uint32_t written = 0;
+            if (copy_sd_file(src_path, sel, dst_path, &written)) {
+                if (is_move) {
+                    if (written == sel->size) {
+                        int rc = fl_remove(src_path);
+                        if (rc != 0 && src_path[0] == '/') rc = fl_remove(src_path + 1);
+                        if (rc != 0) xtui_message_box("Move Warning", "Copied, but could not remove:", src_path);
+                    } else {
+                        xtui_message_box("Move Warning", "Size mismatch; kept source:", src_path);
+                    }
+                }
+                load_dir_pane(&left_pane);
+                load_dir_pane(&right_pane);
+                left_list.item_count  = left_pane.count;
+                right_list.item_count = right_pane.count;
+            } else {
+                xtui_message_box(is_move ? "Move Error" : "Copy Error", "Failed writing:", dst_path);
+            }
+        }
+	if (view_mode == VIEW_REMOTE) 
+		xtui_kermit_remote_finish();
+    }
+} else if (ev.type == EV_KEY_CHAR && (ev.ch == 'd' || ev.ch == 'D')) {
+    if (view_mode == VIEW_REMOTE && right_list.focused) {
+        if (right_list.sel_index < remote_count) {
+            const xtui_remote_entry_t *re = &remote_files[right_list.sel_index];
+            if (strcmp(re->name, "..") != 0) {
+                if (re->is_dir) {
+                    xtui_message_box("Remote Delete", "Remote directory removal", "is not supported.");
+                } else if (xtui_confirm_box("Remote Delete", "Permanently delete on host?", re->name)) {
+                    if (xtui_kermit_remote_del(re->name)) {
+                        mcBusywait(150000);
+                        int cnt = xtui_kermit_remote_dir(remote_files, 128);
+                        if (cnt > 0) {
+                            remote_count = cnt;
+                            right_list.item_count = remote_count;
+                            if (right_list.sel_index >= remote_count) {
+                                right_list.sel_index = remote_count - 1;
+                            }
+                        }
+                    } else {
+                        xtui_message_box("Remote Delete Error", "Server refused delete:", re->name);
+                    }
+                }
+            }
+        }
+    } else if (src_ls->sel_index < src_dp->count) {
+        const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
+        if (strcmp(sel->name, "..") != 0) {
+            if (sel->is_dir) {
+                xtui_message_box("Delete Folder", "Directory removal is not", "supported by libsdfat.");
+            } else {
+                char target[160];
+                build_child_path(target, sizeof(target), src_dp->path, sel->name);
+                if (xtui_confirm_box("Confirm Delete", "Permanently delete file?", target)) {
+                    int rc = fl_remove(target);
+                    if (rc != 0 && target[0] == '/') rc = fl_remove(target + 1);
+                    if (rc == 0) {
+                        load_dir_pane(src_dp);
+                        src_ls->item_count = src_dp->count;
+                        if (view_mode == VIEW_DIR && strcmp(src_dp->path, dst_dp->path) == 0) {
+                            load_dir_pane(dst_dp);
+                            dst_ls->item_count = dst_dp->count;
+                        }
+                    } else {
+                        xtui_message_box("Delete Error", "Failed to delete file:", target);
+                    }
+                }
+            }
+        }
+    }
         } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'r' || ev.ch == 'R')) {
             if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
                 const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
@@ -1381,8 +1531,30 @@ void kmain(void) {
             right_list.top_index  = 0;
             right_list.sel_index  = 0;
         }
-
-        if (activated && (left_list.focused || view_mode == VIEW_DIR)) {
+        if (activated && right_list.focused && view_mode == VIEW_REMOTE) {
+            if (right_list.sel_index < remote_count) {
+                const xtui_remote_entry_t *re = &remote_files[right_list.sel_index];
+                if (re->is_dir) {
+                    char pwd[120];
+                    if (xtui_kermit_remote_cwd(re->name, pwd, sizeof(pwd))) {
+                        set_remote_title_from_pwd(pwd);
+                        mcBusywait(150000);
+                        int cnt = xtui_kermit_remote_dir(remote_files, 128);
+                        if (cnt > 0) {
+                            remote_count          = cnt;
+                            right_list.item_count = remote_count;
+                            right_list.top_index  = 0;
+                            right_list.sel_index  = 0;
+                        }
+                    }
+                } else {
+                    if (xtui_kermit_remote_get(re->name, left_pane.path)) {
+                        load_dir_pane(&left_pane);
+                        left_list.item_count = left_pane.count;
+                    }
+                }
+            }
+        } else if (activated && (left_list.focused || view_mode == VIEW_DIR)) {
             dir_pane_t  *dp  = left_list.focused ? &left_pane  : &right_pane;
             xtui_list_t *lst = left_list.focused ? &left_list  : &right_list;
             if (lst->sel_index < dp->count) {

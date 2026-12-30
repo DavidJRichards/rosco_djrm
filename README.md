@@ -110,7 +110,7 @@ The `rosco_m68k` Classic v2 (`hugerom`) Flash ROM is partitioned into dedicated,
 Common firmware modules and ROM API headers shared across the applications:
 
 * **`software/common/mem_map.h`** — Shared C and GNU-assembler staging buffer definitions (`ROSCO_STAGE_ADDR = $00100000`, `ROSCO_STAGE_MAX_BYTES = $00080000`).
-* **`software/common/xtui_rom_api.h`** — Client header and `"XAPI"` v1.0 service dispatch table (`$00E70008`) allowing RAM programs (`xkermit`, `xedit`, `xview`, `figforth`, etc.) to call TUI widgets, editors, `.XRA` viewer, E-Kermit transfers, and the monitor shell directly out of `XTUI_R.BIN` Flash ROM.
+* **`software/common/xtui_rom_api.h`** — Client header and `"XAPI"` v1.0 service dispatch table (`$00E70008`) allowing RAM programs (`xkermit`, `kermit_cli`, `xedit`, `xview`, `figforth`, etc.) to call TUI widgets, editors, `.XRA` viewer, E-Kermit transfers, and the monitor shell directly out of `XTUI_R.BIN` Flash ROM.
 * **`software/common/edit/`** — Shared full-screen ANSI/Xosera general text editor (`xedit_core.[ch]`, supporting `LF`/`CRLF`/`CR`) and `16 × 64` FORTH screen block editor (`forth_scr_edit.[ch]`, `1,040`-byte padded stride).
 * **`software/common/view/`** — Shared Xosera `320×240` / `424×240` 8-bpp `.XRA` raw image viewer (`xra_view.[ch]`).
 * **`software/common/mon/mon_cmd.[ch]`** — Shared `68030` monitor command engine used by both `memmon` (`RAM`/`ROM`) and `xtui`'s embedded `[!]Sh` shell.
@@ -121,9 +121,10 @@ Common firmware modules and ROM API headers shared across the applications:
 
 | Project | Description | Documentation |
 | :--- | :--- | :--- |
-| **xtui** | Zero-allocation TUI file commander (`80×30` to `106×60`), `.SCR` screen-numbered preview, shared text & FORTH screen editors (`[E]dit`), bidirectional E-Kermit (`[G]`/`[S]`), embedded `[!]Sh` monitor shell, `.XRA` viewer, and `"XAPI"` ROM image (`XTUI_R.BIN` at `$00E70000`) | `software/xtui/README.md` |
+| **xtui** | Zero-allocation TUI file commander (`80×30` to `106×60`), `.SCR` screen-numbered preview, shared text & FORTH screen editors (`[E]dit`), live C-Kermit Remote Host (`[O]nl`, `[V]iew`, `[P]rt`, `[D]el`), bidirectional E-Kermit (`[G]`/`[S]`), embedded `[!]Sh` monitor shell, `.XRA` viewer, and `"XAPI"` ROM image (`XTUI_R.BIN` at `$00E70000`) | `software/xtui/README.md` |
+| **kermit_cli** | Interactive command-line Kermit server client (`KCLI.BIN`) supporting `dir`, `cd`, `type`, `print`, `fin`, `lls`, `lcd`, `get`, and `put` (via `XTUI` ROM API) | `software/common/xtui_rom_api.h` |
+| **xkermit** | Lightweight menu-driven E-Kermit serial file transfer tool (`XKERMIT.BIN`) powered by the `XTUI` ROM API (`$00E70008`) | `software/common/xtui_rom_api.h` |
 | **xedit** | Standalone multi-purpose full-screen Xosera editor (`XEDIT.BIN`) supporting both general text files (`LF`/`CRLF`/`CR`) and FORTH `16 × 64` `.SCR` screen files (uses `XTUI` ROM API when flashed) | `software/common/edit/` |
-| **xkermit** | Lightweight standalone E-Kermit serial file transfer tool (`XKERMIT.BIN`) powered by the `XTUI` ROM API (`$00E70008`) | `software/common/xtui_rom_api.h` |
 | **xview** | Xosera `.XRA` raw image viewer (`XVIEW.BIN`) with Python conversion utility (`woodcut`, uses `XTUI` ROM API when flashed) | `software/xview/readme.md` |
 | **figforth** | 68000 fig-FORTH 1.0 (`FIGFORTH.BIN`) with Xosera `XANSI` cursor/console I/O, Kemojo IKBD support, FAT32 `/FORTH.SCR` block storage, `INCLUDE` text loader, and full-screen `16 × 64` `EDIT` screen editor | `software/figforth/README.md` |
 | **memmon** | `68030` hardware & symbolic monitor (`MEMMON.BIN` and `MEMMON_R.BIN` at `$00E50000`) with inline assembler, disassembler, bus probe, and EEPROM logger | `software/memmon/memmon.md` |

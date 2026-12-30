@@ -1,6 +1,7 @@
 #include "xtui_kermit.h"
 #include "xtui.h"
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 #include <ctype.h>
 #include <machine.h>
@@ -430,4 +431,525 @@ void cmd_rx(char *args, bool save_to_sd) {
         printf("Received %lu bytes (%s) to 0x%08lX\r\n",
                (unsigned long)bytes, fname[0] ? fname : "unknown", (unsigned long)XTUI_STAGE_ADDR);
     }
+}
+
+/* ----------------------------------------------------------------------------
+ * Kermit Server-Mode Client (REMOTE CWD / REMOTE DIR / GET / FINISH)
+ * ---------------------------------------------------------------------------- */
+#define K_TOCHAR(x) ((uint8_t)(((x) + 32) & 0x7F))
+#define K_UNCHAR(c) ((int)(((c) - 32) & 0x7F))
+
+static void ksrv_send_pkt(uint8_t seq, char type, const uint8_t *data, int dlen) {
+    int len = dlen + 3; /* seq + type + data + 1-byte chk */
+    uint8_t lch = K_TOCHAR(len);
+    uint8_t sch = K_TOCHAR(seq);
+    uint32_t sum = (uint32_t)lch + (uint32_t)sch + (uint8_t)type;
+
+    duart_tx_byte(0x01U);
+    duart_tx_byte(lch);
+    duart_tx_byte(sch);
+    duart_tx_byte((uint8_t)type);
+    for (int i = 0; i < dlen; i++) {
+        sum += data[i];
+        duart_tx_byte(data[i]);
+    }
+    uint8_t chk = K_TOCHAR((sum + ((sum & 0xC0U) >> 6)) & 0x3FU);
+    duart_tx_byte(chk);
+    duart_tx_byte(0x0DU);
+}
+
+static int ksrv_recv_pkt(uint8_t *out_seq, char *out_type, uint8_t *out_data, int max_data) {
+    rx_aborted  = false;
+    prev_ikbd_b = 0;
+
+    int x;
+    while (true) {
+        x = duart_rx_byte();
+        if (x < 0) return -1;
+        if ((x & 0x7F) == 0x01) break;
+    }
+
+    int lch = duart_rx_byte();
+    int sch = duart_rx_byte();
+    int tch = duart_rx_byte();
+    if (lch < 0 || sch < 0 || tch < 0) return -1;
+
+    int plen = K_UNCHAR(lch);
+    *out_seq  = (uint8_t)K_UNCHAR(sch);
+    *out_type = (char)(tch & 0x7F);
+
+    int dlen = 0;
+    if (plen == 0) {
+        /* Extended-length Kermit packet: 2-byte length + 1-byte header checksum */
+        int hi = duart_rx_byte();
+        int lo = duart_rx_byte();
+        int hc = duart_rx_byte();
+        if (hi < 0 || lo < 0 || hc < 0) return -1;
+        int ext_total = K_UNCHAR(hi) * 95 + K_UNCHAR(lo);
+        dlen = ext_total - 1; /* subtract 1-byte data checksum */
+    } else {
+        dlen = plen - 3;      /* subtract seq, type, and 1-byte checksum */
+    }
+    if (dlen < 0) dlen = 0;
+
+    int stored = 0;
+    for (int i = 0; i < dlen; i++) {
+        int b = duart_rx_byte();
+        if (b < 0) return -1;
+        if (stored < max_data) out_data[stored++] = (uint8_t)b;
+    }
+    /* Consume trailing checksum + CR */
+    while (true) {
+        int b = duart_rx_byte();
+        if (b < 0) return -1;
+        if ((b & 0x7F) == 0x0D || (b & 0x7F) == 0x0A) break;
+    }
+    if (stored < max_data) out_data[stored] = '\0';
+    return stored;
+}
+
+static int ksrv_decode_kermit_text(const uint8_t *src, int slen, char *dst, int max_dst) {
+    int di = 0;
+    for (int i = 0; i < slen && di + 1 < max_dst; i++) {
+        uint8_t c = src[i];
+        if (c == '~' && i + 2 < slen) {
+            /* Kermit repeat prefix: '~' + tochar(count) + repeated_byte */
+            int rpt = K_UNCHAR(src[i + 1]);
+            uint8_t rc = src[i + 2];
+            i += 2;
+            if (rc == '#' && i + 1 < slen) {
+                uint8_t n = src[++i];
+                rc = (n == '#' || n == '~') ? n : (uint8_t)(n ^ 0x40U);
+            }
+            if (rpt < 1) rpt = 1;
+            while (rpt-- > 0 && di + 1 < max_dst) {
+                if (rc != 0U) dst[di++] = (char)rc;
+            }
+        } else if (c == '#' && i + 1 < slen) {
+            uint8_t n = src[++i];
+            if (n == '#' || n == '~') {
+                dst[di++] = (char)n;
+            } else {
+                uint8_t ctrl = (uint8_t)(n ^ 0x40U);
+                if (ctrl != 0U) dst[di++] = (char)ctrl;
+            }
+        } else if (c != 0U) {
+            dst[di++] = (char)c;
+        }
+    }
+    dst[di] = '\0';
+    return di;
+}
+
+bool xtui_kermit_remote_cwd(const char *subdir, char *out_cwd, int max_cwd) {
+    if (out_cwd && max_cwd > 0) out_cwd[0] = '\0';
+    if (!subdir || subdir[0] == '\0') return true;
+    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+
+    int slen = (int)strlen(subdir);
+    if (slen > 90) slen = 90;
+
+    uint8_t payload[100];
+    payload[0] = 'C';
+    payload[1] = K_TOCHAR(slen);
+    memcpy(payload + 2, subdir, (size_t)slen);
+
+    ksrv_send_pkt(0, 'G', payload, slen + 2);
+
+    uint8_t seq = 0;
+    char rtype = 0;
+    static uint8_t rbuf[512];
+    int pos = 0;
+
+    while (true) {
+        int n = ksrv_recv_pkt(&seq, &rtype, rbuf, sizeof(rbuf) - 1);
+        if (n < 0) return false;
+
+        if (rtype == 'Y') {
+            if (n > 0 && out_cwd && max_cwd > 1) {
+                int dec = ksrv_decode_kermit_text(rbuf, n, out_cwd, max_cwd);
+                while (dec > 0 && (out_cwd[dec - 1] == '\r' || out_cwd[dec - 1] == '\n' || out_cwd[dec - 1] == ' ')) {
+                    out_cwd[--dec] = '\0';
+                }
+            }
+            return true;
+        }
+        if (rtype == 'E') return false;
+
+        if (rtype == 'S') {
+            static const uint8_t spar_ack[] = { 'p', '*', ' ', '@', '-', '#', '&', '1', '~', ' ', '!' };
+            ksrv_send_pkt(seq, 'Y', spar_ack, (int)sizeof(spar_ack));
+            continue;
+        }
+
+        ksrv_send_pkt(seq, 'Y', (const uint8_t *)0, 0);
+        if ((rtype == 'X' || rtype == 'D') && n > 0 && out_cwd && pos + 1 < max_cwd) {
+            int dec = ksrv_decode_kermit_text(rbuf, n, out_cwd + pos, max_cwd - pos);
+            pos += dec;
+        }
+        if (rtype == 'B') break;
+    }
+
+    if (out_cwd) {
+        while (pos > 0 && (out_cwd[pos - 1] == '\r' || out_cwd[pos - 1] == '\n' || out_cwd[pos - 1] == ' ')) {
+            out_cwd[--pos] = '\0';
+        }
+    }
+    return true;
+}
+
+bool xtui_kermit_remote_pwd(char *out_cwd, int max_cwd) {
+    if (!out_cwd || max_cwd <= 1) return false;
+    out_cwd[0] = '\0';
+    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+
+    uint8_t cmd = 'P'; /* 'G' Generic Cmd: 'P' = REMOTE PWD */
+    ksrv_send_pkt(0, 'G', &cmd, 1);
+
+    uint8_t seq = 0;
+    char rtype = 0;
+    static uint8_t rbuf[512];
+    int pos = 0;
+
+    while (true) {
+        int n = ksrv_recv_pkt(&seq, &rtype, rbuf, sizeof(rbuf) - 1);
+        if (n < 0) return false;
+        if (rtype == 'E') return false;
+
+        if (rtype == 'S') {
+            static const uint8_t spar_ack[] = { '~', '*', ' ', '@', '-', '#', '&', '1', '~', ' ' };
+            ksrv_send_pkt(seq, 'Y', spar_ack, (int)sizeof(spar_ack));
+            continue;
+        }
+
+        ksrv_send_pkt(seq, 'Y', (const uint8_t *)0, 0);
+        if (rtype == 'D' && n > 0 && pos + 1 < max_cwd) {
+            int dec = ksrv_decode_kermit_text(rbuf, n, out_cwd + pos, max_cwd - pos);
+            pos += dec;
+        }
+        if (rtype == 'B') break;
+    }
+
+    while (pos > 0 && (out_cwd[pos - 1] == '\r' || out_cwd[pos - 1] == '\n' || out_cwd[pos - 1] == ' ')) {
+        out_cwd[--pos] = '\0';
+    }
+    return (pos > 0);
+}
+
+static void parse_ls_line(const char *line, xtui_remote_entry_t *out, bool *valid) {
+    *valid = false;
+    while (*line == ' ') line++;
+    if (*line == '\0' || strncmp(line, "total ", 6) == 0) return;
+
+    if ((line[0] == 'd' || line[0] == '-' || line[0] == 'l') &&
+        (line[1] == 'r' || line[1] == '-') && strlen(line) > 20) {
+        bool is_d = (line[0] == 'd');
+        bool is_l = (line[0] == 'l');
+
+        /* Field 0: permissions */
+        const char *p = line;
+        while (*p && *p != ' ') p++;
+        while (*p == ' ') p++;
+
+        /* Field 1: either numeric size (C-Kermit 5-field format) or link count (Unix 9-field ls -l) */
+        uint32_t num1 = 0;
+        while (*p >= '0' && *p <= '9') {
+            num1 = num1 * 10U + (uint32_t)(*p - '0');
+            p++;
+        }
+        while (*p == ' ') p++;
+
+        uint32_t fsize = num1;
+        /* Check if next token is YYYY-MM-DD (C-Kermit format: perms size YYYY-MM-DD HH:MM:SS name) */
+        if (p[0] >= '0' && p[0] <= '9' && p[4] == '-' && p[7] == '-') {
+            /* Skip YYYY-MM-DD and HH:MM:SS */
+            while (*p && *p != ' ') p++;
+            while (*p == ' ') p++;
+            while (*p && *p != ' ') p++;
+            while (*p == ' ') p++;
+        } else {
+            /* Standard Unix 9-field ls -l: skip owner, group, size, month, day, time/year */
+            int skip = 0;
+            while (*p && skip < 6) {
+                if (skip == 2) {
+                    fsize = 0;
+                    const char *sp = p;
+                    while (*sp >= '0' && *sp <= '9') {
+                        fsize = fsize * 10U + (uint32_t)(*sp - '0');
+                        sp++;
+                    }
+                }
+                while (*p && *p != ' ') p++;
+                while (*p == ' ') p++;
+                skip++;
+            }
+        }
+
+        if (*p == '\0' || strcmp(p, ".") == 0 || strcmp(p, "..") == 0) return;
+
+        strncpy(out->name, p, sizeof(out->name) - 1);
+        out->name[sizeof(out->name) - 1] = '\0';
+
+        /* Strip " -> symlink_target" if present */
+        char *arrow = (char *)0;
+        for (char *s = out->name; s[0] && s[1] && s[2] && s[3]; s++) {
+            if (s[0] == ' ' && s[1] == '-' && s[2] == '>' && s[3] == ' ') {
+                arrow = s;
+                break;
+            }
+        }
+        if (arrow) {
+            if (is_l) {
+                /* Treat symlinks to directories (or with no extension) cleanly */
+                const char *tgt = arrow + 4;
+                if (tgt[0] != '\0' && tgt[strlen(tgt) - 1] == '/') is_d = true;
+            }
+            *arrow = '\0';
+        }
+
+        size_t nlen = strlen(out->name);
+        while (nlen > 0 && (out->name[nlen - 1] == '\r' || out->name[nlen - 1] == '\n' ||
+                            out->name[nlen - 1] == ' '  || out->name[nlen - 1] == '/')) {
+            if (out->name[nlen - 1] == '/') is_d = true;
+            out->name[--nlen] = '\0';
+        }
+        if (out->name[0] == '\0' || strcmp(out->name, ".") == 0 || strcmp(out->name, "..") == 0) return;
+
+        out->size   = is_d ? 0 : fsize;
+        out->is_dir = is_d;
+        *valid = true;
+    }
+}
+
+int xtui_kermit_remote_dir(xtui_remote_entry_t *entries, int max_entries) {
+    if (!entries || max_entries <= 0) return -1;
+
+    int count = 0;
+    strcpy(entries[count].name, "..");
+    entries[count].size   = 0;
+    entries[count].is_dir = true;
+    count++;
+
+    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+
+    static const uint8_t dir_cmd[3] = { 'D', '!', '.' }; /* 'C' Generic Cmd: 'D' + tochar(1) + "." */
+    ksrv_send_pkt(0, 'G', dir_cmd, 3);
+
+    char *text_buf = (char *)KERMIT_STAGE_ADDR;
+    uint32_t tpos = 0;
+
+    uint8_t seq = 0;
+    char rtype = 0;
+    static uint8_t rbuf[2048];
+
+    while (true) {
+        int n = ksrv_recv_pkt(&seq, &rtype, rbuf, sizeof(rbuf) - 1);
+        if (n < 0) return -1;
+
+        if (rtype == 'S') {
+            static const uint8_t spar_ack[] = { 'p', '*', ' ', '@', '-', '#', '&', '1', '~', ' ', '!' };
+            ksrv_send_pkt(seq, 'Y', spar_ack, (int)sizeof(spar_ack));
+            continue;
+        }
+
+        ksrv_send_pkt(seq, 'Y', (const uint8_t *)0, 0);
+
+        if (rtype == 'E' || rtype == 'B') break;
+        if (rtype == 'D' && n > 0 && tpos + (uint32_t)n + 1U < KERMIT_MAX_BYTES) {
+            int decoded = ksrv_decode_kermit_text(rbuf, n, text_buf + tpos, (int)(KERMIT_MAX_BYTES - tpos));
+            tpos += (uint32_t)decoded;
+        }
+    }
+    text_buf[tpos] = '\0';
+
+    char *line = text_buf;
+    while (*line && count < max_entries) {
+        char *eol = line;
+        while (*eol && *eol != '\n' && *eol != '\r') eol++;
+        char saved = *eol;
+        *eol = '\0';
+
+        bool ok = false;
+        parse_ls_line(line, &entries[count], &ok);
+        if (ok) count++;
+
+        if (saved == '\0') break;
+        line = eol + 1;
+        while (*line == '\n' || *line == '\r') line++;
+    }
+
+    return count;
+}
+
+bool xtui_kermit_remote_get(const char *remote_name, const char *target_dir) {
+    if (!remote_name || remote_name[0] == '\0') return false;
+
+    draw_kermit_banner("Remote Kermit Get", "Requesting file from server...", remote_name);
+    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+
+    int nlen = (int)strlen(remote_name);
+    if (nlen > 90) nlen = 90;
+    ksrv_send_pkt(0, 'R', (const uint8_t *)remote_name, nlen);
+
+    static char fname[64];
+    uint32_t bytes = kermit_receive(KERMIT_STAGE_ADDR, fname, sizeof(fname));
+    if (bytes == 0) {
+        xtui_message_box("Remote Get Error", rx_aborted ? "Transfer aborted." : "Server did not send file:", remote_name);
+        return false;
+    }
+
+    const char *save_name = (fname[0] != '\0') ? fname : remote_name;
+    for (const char *p = save_name; *p; p++) {
+        if (*p == '/' || *p == '\\') save_name = p + 1;
+    }
+
+    static char dst_path[160];
+    if (strcmp(target_dir, "/") == 0) snprintf(dst_path, sizeof(dst_path), "/%s", save_name);
+    else                              snprintf(dst_path, sizeof(dst_path), "%s/%s", target_dir, save_name);
+
+    (void)fl_remove(dst_path);
+    if (dst_path[0] == '/') (void)fl_remove(dst_path + 1);
+
+    FILE *fdest = fl_fopen(dst_path, "wb");
+    if (!fdest && dst_path[0] == '/') fdest = fl_fopen(dst_path + 1, "wb");
+    if (!fdest) {
+        xtui_message_box("Remote Save Error", "Cannot open SD file for write:", dst_path);
+        return false;
+    }
+
+    reset_progress("SD");
+    const uint8_t *src = (const uint8_t *)KERMIT_STAGE_ADDR;
+    uint32_t written = 0;
+    while (written < bytes) {
+        uint32_t chunk = bytes - written;
+        if (chunk > 8192U) chunk = 8192U;
+        int w = fl_fwrite(src + written, 1, (int)chunk, fdest);
+        if (w <= 0) break;
+        written += (uint32_t)w;
+        update_progress((uint32_t)w);
+    }
+    fl_fclose(fdest);
+
+    static char info[64];
+    snprintf(info, sizeof(info), "Downloaded %lu bytes:", (unsigned long)written);
+    xtui_message_box("Remote Get OK", info, dst_path);
+    return (written == bytes);
+}
+
+int xtui_kermit_remote_type(const char *remote_name, uint8_t *dst_buf, uint32_t max_bytes) {
+    if (!remote_name || remote_name[0] == '\0' || !dst_buf || max_bytes < 2U) return -1;
+    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+
+    int slen = (int)strlen(remote_name);
+    if (slen > 90) slen = 90;
+    uint8_t payload[100];
+    payload[0] = 'T';
+    payload[1] = K_TOCHAR(slen);
+    memcpy(payload + 2, remote_name, (size_t)slen);
+
+    ksrv_send_pkt(0, 'G', payload, slen + 2);
+
+    uint8_t seq = 0;
+    char rtype = 0;
+    static uint8_t rbuf[512];
+    uint32_t tpos = 0;
+
+    while (true) {
+        int n = ksrv_recv_pkt(&seq, &rtype, rbuf, sizeof(rbuf) - 1);
+        if (n < 0) return -1;
+        if (rtype == 'E') return -1;
+
+        if (rtype == 'S') {
+            static const uint8_t spar_ack[] = { 'p', '*', ' ', '@', '-', '#', '&', '1', '~', ' ', '!' };
+            ksrv_send_pkt(seq, 'Y', spar_ack, (int)sizeof(spar_ack));
+            continue;
+        }
+
+        ksrv_send_pkt(seq, 'Y', (const uint8_t *)0, 0);
+        if (rtype == 'D' && n > 0 && tpos + 1U < max_bytes) {
+            int dec = ksrv_decode_kermit_text(rbuf, n, (char *)(dst_buf + tpos), (int)(max_bytes - tpos));
+            tpos += (uint32_t)dec;
+        }
+        if (rtype == 'B') break;
+    }
+    dst_buf[tpos] = '\0';
+    return (int)tpos;
+}
+
+bool xtui_kermit_remote_print(const char *remote_name) {
+    if (!remote_name || remote_name[0] == '\0') return false;
+    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+
+    char cmd[104];
+    snprintf(cmd, sizeof(cmd), "lpr %s", remote_name);
+    ksrv_send_pkt(0, 'C', (const uint8_t *)cmd, (int)strlen(cmd));
+
+    uint8_t seq = 0;
+    char rtype = 0;
+    static uint8_t rbuf[256];
+    bool ok = true;
+
+    while (true) {
+        int n = ksrv_recv_pkt(&seq, &rtype, rbuf, sizeof(rbuf) - 1);
+        if (n < 0) return false;
+        if (rtype == 'E') return false;
+        if (rtype == 'S') {
+            static const uint8_t spar_ack[] = { 'p', '*', ' ', '@', '-', '#', '&', '1', '~', ' ', '!' };
+            ksrv_send_pkt(seq, 'Y', spar_ack, (int)sizeof(spar_ack));
+            continue;
+        }
+        ksrv_send_pkt(seq, 'Y', (const uint8_t *)0, 0);
+        if (rtype == 'D' && n > 0) ok = false;
+        if (rtype == 'Y' || rtype == 'B') break;
+    }
+    return ok;
+}
+
+bool xtui_kermit_remote_del(const char *remote_name) {
+    if (!remote_name || remote_name[0] == '\0') return false;
+    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+
+    int slen = (int)strlen(remote_name);
+    if (slen > 90) slen = 90;
+    uint8_t payload[100];
+    payload[0] = 'E'; /* 'G' Generic Cmd: 'E' = REMOTE DELETE / ERASE */
+    payload[1] = K_TOCHAR(slen);
+    memcpy(payload + 2, remote_name, (size_t)slen);
+
+    ksrv_send_pkt(0, 'G', payload, slen + 2);
+
+    uint8_t seq = 0;
+    char rtype = 0;
+    static uint8_t rbuf[256];
+    bool ok = false;
+
+    while (true) {
+        int n = ksrv_recv_pkt(&seq, &rtype, rbuf, sizeof(rbuf) - 1);
+        if (n < 0) return false;
+        if (rtype == 'E') return false;
+        if (rtype == 'S') {
+            static const uint8_t spar_ack[] = { 'p', '*', ' ', '@', '-', '#', '&', '1', '~', ' ', '!' };
+            ksrv_send_pkt(seq, 'Y', spar_ack, (int)sizeof(spar_ack));
+            continue;
+        }
+        if (rtype == 'Y') {
+            ok = true;
+            break;
+        }
+        ksrv_send_pkt(seq, 'Y', (const uint8_t *)0, 0);
+        if (rtype == 'B') {
+            ok = true;
+            break;
+        }
+    }
+    return ok;
+}
+
+void xtui_kermit_remote_finish(void) {
+    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+    ksrv_send_pkt(0, 'F', (const uint8_t *)0, 0);
+    uint8_t seq = 0;
+    char rtype = 0;
+    uint8_t rbuf[32];
+    (void)ksrv_recv_pkt(&seq, &rtype, rbuf, sizeof(rbuf) - 1);
 }

@@ -230,15 +230,26 @@ void xtui_draw_box(int x, int y, int w, int h, bool dbl, const char *title, uint
         xtui_putc(x, r, vt, attr);
         xtui_putc(x + w - 1, r, vt, attr);
     }
-    if (title && *title && w > 6) {
-        xtui_putc(x + 2, y, ' ', attr);
-        int tx = x + 3;
-        int max_tx = x + w - 4;
-        const char *tp = title;
-        while (*tp && tx < max_tx) {
-            xtui_putc(tx++, y, *tp++, attr);
+    if (title && title[0] != '\0') {
+        int max_t = w - 4;
+        if (max_t > 2) {
+            char tbuf[128];
+            int tlen = (int)strlen(title);
+            if (tlen > max_t) {
+                if (strncmp(title, "HOST:", 5) == 0 && max_t > 10) {
+                    int keep = max_t - 8; /* "HOST:..." = 8 chars */
+                    snprintf(tbuf, sizeof(tbuf), "HOST:...%s", title + tlen - keep);
+                } else if (max_t > 5) {
+                    int keep = max_t - 3; /* "..." = 3 chars */
+                    snprintf(tbuf, sizeof(tbuf), "...%s", title + tlen - keep);
+                } else {
+                    strncpy(tbuf, title, (size_t)max_t);
+                    tbuf[max_t] = '\0';
+                }
+                title = tbuf;
+            }
+            xtui_puts_clipped(x + 2, y, max_t, title, attr);
         }
-        xtui_putc(tx, y, ' ', attr);
     }
 }
 

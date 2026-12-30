@@ -1,124 +1,104 @@
-# xtui — Zero-Allocation Text UI Framework, File Commander, Editor & Kermit Transfer
+# xtui — Zero-Allocation TUI File Commander & ROM Service Library (`XTUI.BIN` / `XTUI_R.BIN`)
 
-`xtui` is a lightweight, zero-heap-allocation Text User Interface (TUI) library, dual-pane SD card file manager, full-screen text editor, and E-Kermit serial transfer client written in C11 and Motorola 68030 assembly for the **rosco_m68k** (`68030` + **Xosera** FPGA video) platform.
+`xtui` is a zero-heap-allocation dual-pane file commander, previewer, editor host, monitor shell, Kermit remote host client, and resident Flash ROM service library (`"XAPI"` v1.0 at `0x00E70008`) for the **rosco_m68k Classic v2 / Pro** (`68030` + Xosera `XANSI` + Kemojo IKBD + `libsdfat`).
 
-## Screen Layout (`80×30` / `80×60` / `106×30` / `106×60`)
+It builds both as a standard RAM executable (**`XTUI.BIN`** at `0x00002000`) and as a resident Flash ROM image (**`XTUI_R.BIN`** at `0x00E70000`, `256 KB` slot).
 
-```text
-Copy Move Del Ren KDir New Edit Get Send View Hex Info !Sh Quit (yellow hotkey characters on cyan bar)
-╔ / ═══════════════════════════════════╗┌ /docs ───────────────────────────────┐
-║[docs]                                █│[..]                                  │
-║captain.txt                       1392░│notes.txt                          420│
-║fiann.xra                        77328░│todo.md                            185│
-║mouse_demo.bin                   21480░│                                      │
-║readme.md                         7036░│                                      │
-║xclock.bin                       34920░│                                      │
-╚══════════════════════════════════════╝└──────────────────────────────────────┘
-L:/ (14) | R:/ (14) | Tab:Pane Ent:Open X:Run (or V:Dir H:Hex I:Info in viewer modes)
-```
+---
 
-* **Active Pane (`╔═══╗`):** Double-line custom box border highlighted in bright yellow (`XTUI_COL_YELLOW`) with an inverted selection bar and proportional scrollbar (`█` / `░`).
-* **Inactive Pane (`┌───┐`):** Single-line custom box border in cyan (`XTUI_COL_CYAN`).
-* **Right Pane Modes:** Switches between **`[DIR]`** (second directory browser for interactive Copy/Move destinations), **`[TXT]`** (ASCII text viewer), **`[HEX]`** (8-byte hex + ASCII dump), and **`[INF]`** (live File Properties & RTC timestamp inspection).
+## 1. Key Features
 
-## Features
+* **Adaptive Xosera Display Modes:** Auto-detects `80×30`, `106×30`, `80×60`, and `106×60` (`8×16` and `8×8` fonts) with dynamically uploaded CP437 single/double box-drawing glyphs, scrollbar characters, and tail-preserving box headers (`HOST:...<tail>`).
+* **Dual-Pane Commander & Live Preview:**
+  * **Left Pane:** Local SD card directory browser (`/` and subdirectories).
+  * **Right Pane:** Switches dynamically between **Dual-Directory (`DIR`)**, **Text / Markdown Preview (`TXT` / `MD`)**, **FORTH Screen-Numbered Preview (`SCR`)**, **Hex Dump (`HEX`)**, **File Metadata (`INF`)**, and **Kermit Remote Host (`RMT`)**.
+* **Shared Editors (`software/common/edit/`):**
+  * **General Text Editor (`xedit_core`):** Full-screen ANSI/Xosera editor supporting `LF` (Unix), `CRLF` (DOS), and `CR` (Mac/Atari) line endings with horizontal scrolling (`XEDIT.BIN` standalone or `[E]dit` in `xtui`).
+  * **FORTH `16 × 64` Screen Editor (`forth_scr_edit`):** Edits padded `1,040`-byte/screen (`16 × 65`) `.SCR` files shared directly with `figforth` (`n EDIT`), with `PgUp`/`PgDn` screen stepping and `Ctrl+K` line clear.
+* **Xosera `.XRA` Raw Image Viewer (`software/common/view/`):** Displays `320×240` and `424×240` 8-bpp (`256`-color) `.XRA` images full-screen and restores the exact previous Xosera text/ANSI console geometry on keypress.
+* **Bidirectional E-Kermit & Live Kermit Remote Host (`[G]` / `[S]` / `[O]` / `[P]`):**
+  * Direct file receive (`[G]et`) and transmit (`[S]end`) over DUART Channel A (`115200 8N1`).
+  * **Kermit Remote Host (`[O]nl`):** Connects as a Kermit client to C-Kermit `server` on macOS/Linux, showing the host's live canonical path (`HOST:...<tail>`) and directory listing (`[subdir]`, `..`, filenames, and sizes) for directory navigation (`Enter`), remote text preview (`[V]iew`), bidirectional transfers (`Enter` / `[C]opy`), remote file deletion (`[D]el`), and host printer spooling (`[P]rt` -> `lpr` for both remote files and local SD files).
+* **Embedded `68030` Monitor Shell (`[!]Sh`):** Launches the shared `mon_cmd` hardware/symbolic monitor (`dis`, `asm`, `rb/rw/rl`, `wb/ww/wl`, `db/dw/dl`, `i2cscan`, `rtc`, `temp`, `bootcfg`, `run`, etc.) and returns cleanly to `xtui`.
+* **Resident ROM Service API (`0x00E70008`, `"XAPI"` v1.0):** Exports 17 TUI, editor, viewer, Kermit, and monitor functions so small RAM executables (`XKERMIT.BIN`, `KCLI.BIN`, `XEDIT.BIN`, `XVIEW.BIN`, `FIGFORTH.BIN`) can execute shared UI and I/O routines directly out of Flash ROM.
 
-* **Zero-Allocation Shadow Grid & Custom Glyphs (`xtui.c`, `xtui.h`):**
-  * Static shadow buffers (`cur_buf` / `prev_buf`) up to `106 × 60` cells with dirty-span diffing so only changed character/attribute runs are transmitted over ANSI (`XANSI`).
-  * Uploads `14` custom box-drawing and scrollbar glyphs (`0xF0`–`0xFD`) into Xosera `XR_TILE_ADDR` for both `8 × 16` (`30`-row) and `8 × 8` (`60`-row) font banks, preserving the boot display mode and restoring original font bitmaps on exit.
-  * Auto-detects `80` vs. `106` columns (`640 × 480` vs. `848 × 480`) and `30` vs. `60` rows.
-* **Dual-Pane SD File Commander (`main.c`):**
-  * **Dual-Directory Navigation:** Browse independent directories in both panes (`[V]` toggles the right pane between `[DIR]` and file viewer modes).
-  * **File Management:** Copy (`[C]`) and Move (`[M]`) files directly from the active pane into the opposite pane's directory with overwrite confirmation, Delete (`[D]`) files with `[Yes / No]` confirmation, Rename (`[R]`) files, create folders (`[K]`), and create new empty files (`[N]`).
-  * **3-Mode File Viewer:**
-    * **`[TXT]` ASCII Text Viewer:** Handles Unix (`LF`), DOS (`CRLF`), and classic Mac / Atari ST (`CR`) line endings (`16 KB` preview buffer).
-    * **`[HEX]` Hex + ASCII Dump:** On-the-fly 8-byte-per-row hex and printable ASCII dump for any file, including `.BIN` executables and `.XRA` images.
-    * **`[INF]` Live File Info Panel:** Displays full filename, directory path, FAT `YYYY-MM-DD HH:MM:SS` modification timestamp, byte size, starting cluster, detected file format (`.XRA` resolution/color depth, `.BIN` `_init` load target address, source/text line endings), and a 16-byte header hex dump.
-* **Built-In Full-Screen Text Editor (`xtui_edit.c`, `xtui_edit.h`):**
-  * Edits text/source files up to `16 KB` (`XTUI_EDIT_MAX_BYTES`) in a full-width editor view (`[E]`), preserving original `CRLF` vs. `LF` line endings on save.
-* **E-Kermit Serial File Transfer (`xtui_kermit.c`, `xtui_kermit.h`):**
-  * Receive (`[G]`) files over DUART Channel A (`115200 8N1`) directly into the active pane's current directory (up to `256 KB`), or send (`[S]`) the selected file back to the host (`C-Kermit`), with `Esc` abort support via IKBD Channel B.
-* **Full-Screen `.XRA` Image Viewer & `.BIN` Runner (`main.c`, `exec_hook.S`):**
-  * Pressing `Enter` on an `.XRA` (`XRAW`) image switches Xosera into `320 × 240` or `424 × 240` `8-bpp` (256-color) graphics mode, renders the image full-screen, and restores `XANSI` on keypress.
-  * Pressing `Enter` or `[X]` on a `.BIN` executable loads it to `0x00040000`, flushes `68030` instruction/data caches (`CACR = 0x0808`), and hooks `EFP_PROG_EXIT` (`0x00000490`) to catch clean `exit()` returns back into `xtui`.
-* **Integrated Hardware Monitor Shell (`[!]` via `software/common/mon/`):**
-  * Pressing `!` drops cleanly out of the TUI into the interactive `xtui> ` hardware and `68030` monitor (`dis`, `asm`, `rb`/`wb`, `db`, `i2cscan`, `rtc`, `temp`, `bootcfg`, `partest`, `reg`, `bp`, `sym`), returning to the dual-pane file commander on `q`.
+---
 
-## Commander Controls
+## 2. Keyboard & Mouse Controls
 
-| Key / Input | Action |
+| Key / Action | Function |
 | :--- | :--- |
-| `Up` / `Down` | Move selection bar in focused pane |
-| `PgUp` / `PgDn` | Scroll one page up / down |
-| `Home` / `End` | Jump to first / last item |
-| `Tab` | Switch focus between left and right panes |
-| `Enter` | Open directory, preview file, view `.XRA` image, or run `.BIN` |
-| `C` | Copy selected file to opposite pane's current directory (`[DIR]` mode) |
-| `M` | Move selected file to opposite pane's current directory (`[DIR]` mode) |
-| `D` | Delete selected file (with `[Yes / No]` confirmation) |
-| `R` | Rename selected file in current directory |
-| `K` | Create new directory in current pane |
-| `N` | Create new empty file in current pane (auto-selects new file) |
-| `E` | Open selected text/source file in the full-screen `16 KB` text editor |
-| `G` | Receive a file via E-Kermit (`115200 8N1`) into active pane's directory |
-| `S` | Send selected file via E-Kermit (`115200 8N1`) to host (`Esc` to abort) |
-| `V` | Toggle right pane between `[DIR]` dual-pane browser and file viewer |
-| `H` | Toggle `[HEX]` / `[TXT]` view mode (works on text, `.BIN`, and `.XRA` files) |
-| `I` | Toggle `[INF]` live File Properties, RTC timestamp & header inspection |
-| `X` | Execute selected `.BIN` binary directly |
-| `!` | Drop into interactive `xtui> ` hardware & `68030` monitor shell (`q` returns to TUI) |
-| `Mouse Move / Click` | Move inverted block cursor and select/activate list rows or dialogs |
-| `Q` / `Esc` | Exit `xtui` and restore original console mode |
+| **Up / Down / PgUp / PgDn / Home / End** | Navigate file lists or scroll previews (left/right arrows scroll horizontally in wide `TXT`/`MD` previews) |
+| **Tab** or **Mouse Click** | Switch active focus between Left Pane and Right Pane |
+| **Enter** | Open directory (`..` or `[subdir]`), run `.BIN` executable, view `.XRA` full-screen, preview text/`.MD`/`.SCR`, or download remote file in `RMT` mode |
+| **`C`** | **Copy** selected file between Left and Right panes (or pull/push between Remote Host and SD card in `RMT` mode) |
+| **`M`** | **Move** selected file between Left and Right SD directories |
+| **`D`** | **Delete** selected file on SD card or on the Remote Host (`RMT` right pane, requires `'Y'` confirmation) |
+| **`R`** | **Rename** selected file on SD card |
+| **`K`** | **Create Directory** (`MkDir`) in active SD pane |
+| **`N`** | **New Empty File** in active SD pane |
+| **`E`** | **Edit** selected file in shared text editor (`xedit_core`) or `16 × 64` FORTH screen editor (`forth_scr_edit` for `.SCR`) |
+| **`G` / `S`** | **E-Kermit Get** (receive file into active SD folder) / **Send** (transmit selected SD file to host) |
+| **`O`** | **Online Kermit Remote Host**: connect right pane to C-Kermit `server` (`RMT`), or disconnect (`FINISH`) |
+| **`P`** | **Print** selected remote file (`lpr`)—or upload & spool selected local SD file when connected (`[O]nl`) |
+| **`V`** | Toggle right pane between **Dual-Directory (`DIR`)** / **Remote Host (`RMT`)** and **File Preview (`TXT`/`MD`/`SCR`)** |
+| **`H` / `I`** | Switch right pane to **Hex Dump (`HEX`)** or **File Info (`INF`)** |
+| **`X`** | Execute selected `.BIN` program (`0x00100000` staging buffer) and return to `xtui` on exit |
+| **`!`** | Open embedded **`xtui>`** `68030` monitor shell (`q` to return) |
+| **`Q` / `Esc`** | Exit `xtui` to `roscoOS` shell / warm boot |
 
-## Text Editor Controls (`[E]`)
+---
 
-| Key | Action |
-| :--- | :--- |
-| `Up` / `Down` / `Left` / `Right` | Move cursor by line or character |
-| `Home` / `End` | Jump to start / end of current line |
-| `PgUp` / `PgDn` | Scroll one screen page up / down |
-| `Enter` | Insert newline (`\n`) |
-| `Tab` | Insert 4 spaces |
-| `Backspace` (`0x08` / `0x7F`) | Delete character before cursor (joins lines at column 1) |
-| `Printable ASCII` | Insert character at cursor |
-| `Ctrl+S` | Save buffer immediately to SD card (`[Saved]`) |
-| `Esc` | Exit editor (prompts `[Yes / No]` to save if `[MODIFIED]`) |
+## 3. Using Kermit Remote Host Mode (`[O]nl`)
 
-## Building & Uploading
+1. On your Mac or Linux host, start C-Kermit with remote server permissions enabled:
+   ```bash
+   kermit -l /dev/tty.usbserial-2130 -b 115200 -C "set carrier-watch off, enable all, server"
+   ```
+2. On your `rosco_m68k` Pro inside `xtui`, press **`O`** (`Onl`) and confirm with **`Y`**.
+3. Your host's canonical path (`HOST:...<tail>`) and directory listing appear in the right-hand pane (`RMT`):
+   * Press **`Enter`** on `[subdir]` or `..` to change directory on the host.
+   * Press **`V`** on a remote text/Markdown/FORTH file to preview it directly in `xtui` (`V` again returns to `RMT`).
+   * Press **`Enter`** or **`C`** on a remote file to download it into the left-hand SD directory.
+   * Press **`Tab`** to focus the left-hand SD pane and press **`C`** on a local SD file to upload it to the host's current folder.
+   * Press **`D`** on a remote file to delete it on the host (`REMOTE DELETE`).
+   * Press **`P`** on a remote file (or on a local SD file while connected) to spool it to the host's default printer (`lpr`).
+   * Press **`O`** when finished to send a Kermit `FINISH` packet and return C-Kermit on your host to its `C-Kermit>` prompt.
 
-Requires the `m68k-elf-gcc` toolchain, `ROSCO_M68K_DIR`, and `XOSERA_M68K_API` configured in your environment:
+---
 
+## 4. ROM Build & `"XAPI"` Service Table (`0x00E70008`)
+
+### Building & Flashing `XTUI_R.BIN`
 ```bash
 cd software/xtui
-make clean && make
+make clean && make && make rom
 ```
+Copy `XTUI_R.BIN` to the root of your SD card, fit the JP3 write-enable jumper, and flash slot **`[2]`** (`/XTUI_R.BIN` -> `0x00E70000`, max `256 KB`) using `FLASHMEM.BIN`.
 
-To upload `xtui.bin` to `memmon` (`0x00080000`) and save to SD card via `rxs`:
+### ROM Vector Layout (`software/common/xtui_rom_api.h`)
+When `XTUI_R.BIN` is flashed at `0x00E70000`, `rom_start.S` places a fixed 32-bit service table at **`0x00E70008`**:
 
-```bash
-make sd
-```
-ROM Target 
-```make rom```
+| Offset | Address | Field | Signature |
+| :--- | :--- | :--- | :--- |
+| `+0x00` | `0x00E70008` | `api_magic` | `0x58415049` (`"XAPI"`) |
+| `+0x04` | `0x00E7000C` | `api_version` | `0x00010000` (`v1.0`) |
+| `+0x08` | `0x00E70010` | `tui_init` | `void (*)(void)` |
+| `+0x0C` | `0x00E70014` | `tui_shutdown` | `void (*)(void)` |
+| `+0x10` | `0x00E70018` | `tui_clear` | `void (*)(uint8_t attr)` |
+| `+0x14` | `0x00E7001C` | `tui_refresh` | `void (*)(void)` |
+| `+0x18` | `0x00E70020` | `tui_cols` | `uint8_t (*)(void)` |
+| `+0x1C` | `0x00E70024` | `tui_rows` | `uint8_t (*)(void)` |
+| `+0x20` | `0x00E70028` | `tui_draw_box` | `void (*)(int x, int y, int w, int h, bool dbl, const char *title, uint8_t attr)` |
+| `+0x24` | `0x00E7002C` | `tui_message_box` | `void (*)(const char *title, const char *line1, const char *line2)` |
+| `+0x28` | `0x00E70030` | `tui_confirm_box` | `bool (*)(const char *title, const char *line1, const char *line2)` |
+| `+0x2C` | `0x00E70034` | `tui_input_box` | `bool (*)(const char *title, const char *prompt, char *buf, int max_len)` |
+| `+0x30` | `0x00E70038` | `edit_text_file` | `bool (*)(const char *path, int cols, int rows)` |
+| `+0x34` | `0x00E7003C` | `edit_forth_screen` | `void (*)(const char *scr_path, uint16_t scr_num)` |
+| `+0x38` | `0x00E70040` | `rw_forth_block` | `void (*)(const char *scr_path, uint8_t *addr, uint16_t blk, uint16_t is_read)` |
+| `+0x3C` | `0x00E70044` | `view_xra_file` | `int (*)(const char *full_path)` |
+| `+0x40` | `0x00E70048` | `kermit_get` | `bool (*)(const char *dest_dir)` |
+| `+0x44` | `0x00E7004C` | `kermit_send` | `bool (*)(const char *full_path, const char *file_name, uint32_t cluster, uint32_t file_size)` |
+| `+0x48` | `0x00E70050` | `mon_shell` | `void (*)(void)` |
 
-:Builds xtui_rom.bin (XTUI_R.BIN) linked at 0x00E70000 (256 KB Flash ROM slot, "XTUI" magic) for programming via FLASHMEM.BIN ([2]) and cold-booting via ROSCODE1.BIN ([X]).
-
-To generate Doxygen HTML and Graphviz SVG call graphs:
-
-```bash
-doxygen Doxyfile
-```
-
-## File Layout
-
-* `xtui.h` — Public TUI API, color/attribute macros, event types, virtual list widget, modal dialog (`message`, `confirm`, `input`) definitions, and staging buffer constants (`XTUI_STAGE_ADDR` / `XTUI_STAGE_MAX_BYTES`).
-* `xtui.c` — Shadow buffer renderer, custom `8 × 16` / `8 × 8` CP437 box-drawing glyph installer, dirty-span ANSI emitter, modal dialogs, and IKBD/keyboard polling.
-* `xtui_edit.h` / `xtui_edit.c` — Full-screen `16 KB` text editor with horizontal/vertical scrolling, `CRLF`/`LF` preservation, and save prompts.
-* `xtui_kermit.h` / `xtui_kermit.c` — Bidirectional E-Kermit serial file transfer (`[G]` Get / `[S]` Send) over DUART Channel A (`115200 8N1`) with cluster-read fallback for short extensions and `cmd_rx()` shell bridge.
-* `main.c` — Dual-pane SD Commander, file Copy/Move/Delete/Rename/MkDir/New File operations, 3-mode file viewer (`[TXT]`/`[HEX]`/`[INF]`), full-screen `.XRA` viewer, `[!]Sh` monitor shell host, and binary loader.
-* `exec_hook.S` — `68030` instruction/data cache flush (`CACR | 0x0808`) and binary jump trampoline (`launch_and_return`).
-* `../common/mem_map.h` — Shared C and GNU-assembler memory map constants (`ROSCO_STAGE_ADDR = 0x00100000`, `ROSCO_STAGE_MAX_BYTES = 0x00080000`).
-* `../common/mon/mon_cmd.h` / `../common/mon/mon_cmd.c` — Shared `memmon` hardware & `68030` monitor command dispatcher (`dis`, `asm`, `rb`/`wb`, `db`, `i2cscan`, `rtc`, `temp`, `bootcfg`, `partest`, `reg`, `bp`, `sym`).
-* `../rosco_hw/rosco_i2c.c` / `rosco_rtc_ee.c` / `rosco_time.c` / `rosco_delay.c` — DS1307 RTC drivers providing real `time()` timestamps when saving or creating files on the SD card.
-* `Makefile` — Builds `xtui.elf` and `xtui.bin` (`hugerom_rosco_m68k_program.ld`) with `FATFS_INC_TIME_DATE_SUPPORT=1`, `-DP_WSLOTS=2`, shared E-Kermit (`../common/ekermit/`), and shared monitor modules (`../memmon/`).
-* `Doxyfile` — Doxygen + Graphviz configuration inheriting `../Doxyfile`.
+Include `"xtui_rom_api.h"` in any RAM program and call `const xtui_rom_api_t *rom = xtui_rom_get_api();` to invoke these routines directly from Flash ROM.
