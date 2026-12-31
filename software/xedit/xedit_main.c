@@ -9,6 +9,7 @@
 #include "xosera_m68k_api.h"
 #include "../common/edit/xedit_core.h"
 #include "../common/edit/forth_scr_edit.h"
+#include "../common/rosco_args.h"
 #include "xtui_rom_api.h"
 
 #define VDB_XOSERA_BASE_ADDR 0x0000117CUL
@@ -74,11 +75,22 @@ static void read_line(char *buf, size_t max_len) {
 }
 
 int kmain(void) {
+    int argc = 0;
+    char **argv = NULL;
+    char path[96] = "";
+    if (rosco_get_args(&argc, &argv) && argc >= 2 && argv[1][0] != '\0') {
+        strncpy(path, argv[1], sizeof(path) - 1);
+        path[sizeof(path) - 1] = '\0';
+    } else {
+        mcPrint("File to edit: ");
+        read_line(path, sizeof(path));
+    }
+
     if (!SD_check_support() || !SD_FAT_initialize()) {
         mcPrint("ERROR: SD card initialization failed.\r\n");
         return 1;
     }
-
+    
     int cols = 80, rows = 30;
     detect_screen_size(&cols, &rows);
 
@@ -87,7 +99,6 @@ int kmain(void) {
     mcPrint("====================================================\r\n");
     mcPrint("File path (default /FORTH.SCR): ");
 
-    char path[96];
     read_line(path, sizeof(path));
     if (path[0] == '\0') {
         strcpy(path, "/FORTH.SCR");

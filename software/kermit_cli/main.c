@@ -5,6 +5,7 @@
 #include <machine.h>
 #include <sdfat.h>
 #include "xtui_rom_api.h"
+#include "../common/rosco_args.h"
 
 #define DUART_SRA_REG  ((volatile uint8_t *)0x00F00003UL)
 #define DUART_RBA_REG  ((volatile uint8_t *)0x00F00007UL)
@@ -230,7 +231,10 @@ int kmain(void) {
     bool sd_ok = (SD_check_support() && SD_FAT_initialize());
     const xtui_rom_api_t *rom = xtui_rom_get_api();
     char local_cwd[64] = "/";
-
+    int argc = 0;
+    char **argv = NULL;
+    bool has_init_cmd = (rosco_get_args(&argc, &argv) && argc >= 2 && argv[1][0] != '\0');
+    
     mcPrint("\x1b[0;37;40m\x1b[2J\x1b[H");
     printf("rosco_m68k Interactive Kermit Client Console\r\n");
     printf("  XTUI ROM API: %s | SD Card: %s\r\n",
@@ -241,8 +245,15 @@ int kmain(void) {
 
     char line[128];
     while (true) {
-        printf("kcli [%s]> ", local_cwd);
-        read_line(line, sizeof(line));
+            if (has_init_cmd) {
+                strncpy(line, argv[1], sizeof(line) - 1);
+                line[sizeof(line) - 1] = '\0';
+                printf("kcli [%s]> %s\r\n", local_cwd, line);
+                has_init_cmd = false;
+            } else {
+                printf("kcli [%s]> ", local_cwd);
+                read_line(line, sizeof(line));
+            }
         if (line[0] == '\0') continue;
 
         if (strcmp(line, "q") == 0 || strcmp(line, "quit") == 0) {

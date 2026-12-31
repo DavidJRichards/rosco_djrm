@@ -8,6 +8,7 @@
 #include "xosera_m68k_api.h"
 #include "xra_view.h"
 #include "xtui_rom_api.h"
+#include "../common/rosco_args.h"
 
 #define MAX_FILES    128
 #define MAX_NAME_LEN 64
@@ -50,6 +51,15 @@ static int xview_media_read(uint32_t sector, uint8_t *buffer, uint32_t sector_co
 }
 
 int kmain(void) {
+        int argc = 0;
+        char **argv = NULL;
+        if (rosco_get_args(&argc, &argv) && argc >= 2 && argv[1][0] != '\0') {
+            const xtui_rom_api_t *rom = xtui_rom_get_api();
+            if (rom) (void)rom->view_xra_file(argv[1]);
+            else     (void)xra_view_file(argv[1]);
+            return 0;
+        }
+
     xv_prep();
 
     if (!SD_check_support()) {

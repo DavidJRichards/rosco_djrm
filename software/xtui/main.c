@@ -18,6 +18,8 @@ extern void debug_init(void);
 #include "xedit_core.h"
 #include "forth_scr_edit.h"
 #include "xra_view.h"
+#include "sd_part.h"
+#include "rosco_args.h"
 
 #define MAX_FILES     256
 #define VIEW_BUF_SIZE 16384
@@ -43,13 +45,15 @@ typedef struct {
 } dir_entry_t;
 
 typedef struct {
+    int         part;
     char        path[64];
     dir_entry_t files[MAX_FILES];
     int         count;
 } dir_pane_t;
 
-static dir_pane_t  left_pane  = { .path = "/", .count = 0 };
-static dir_pane_t  right_pane = { .path = "/", .count = 0 };
+static dir_pane_t  left_pane  = { .part = 0, .path = "/", .count = 0 };
+static dir_pane_t  right_pane = { .part = 0, .path = "/", .count = 0 };
+
 static xtui_remote_entry_t remote_files[128];
 static int                 remote_count = 0;
 static char                remote_cwd[128] = "HOST:/";
@@ -93,12 +97,19 @@ static void build_child_path(char *out, size_t out_sz, const char *dir, const ch
 }
 
 static int xtui_media_read(uint32_t sector, uint8_t *buffer, uint32_t sector_count) {
-    SDCard *card = SD_FAT_get_sd_card();
-    if (!card) return 0;
-    for (uint32_t i = 0; i < sector_count; i++) {
-        if (!SD_read_block(card, sector + i, buffer + (i * 512U))) return 0;
+    return sd_part_read_media(sector, buffer, sector_count);
+}
+
+static bool ensure_pane_part(int part) {
+    if (!sd_inited) {
+        sd_inited = sd_part_init();
     }
-    return 1;
+    if (!sd_inited) return false;
+    if (sd_part_current() != part) {
+        if (!sd_part_mount(part)) return false;
+        xtui_fs_ready = false;
+    }
+    return true;
 }
 
 uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *dst, uint32_t max_bytes) {
@@ -141,9 +152,50 @@ static bool sd_file_exists(const char *full_path) {
     return false;
 }
 
-static bool copy_sd_file(const char *src_path, const dir_entry_t *ent, const char *dst_path, uint32_t *out_written) {
+static bool copy_sd_file(int src_part, const char *src_path, const dir_entry_t *ent,
+                         int dst_part, const char *dst_path, uint32_t *out_written) {
     if (out_written) *out_written = 0;
 
+    if (src_part != dst_part) {
+        if (!ent || ent->size > XTUI_STAGE_MAX_BYTES) return false;
+        if (!ensure_pane_part(src_part)) return false;
+
+        uint8_t *stage = (uint8_t *)XTUI_STAGE_ADDR;
+        uint32_t total = 0;
+        FILE *fin = open_sd_file(src_path, "rb");
+        if (fin) {
+            int n = 0;
+            while (total < XTUI_STAGE_MAX_BYTES &&
+                   (n = fl_fread(stage + total, 1, 8192, fin)) > 0) {
+                total += (uint32_t)n;
+            }
+            fl_fclose(fin);
+        } else if (ent->size > 0 && ent->cluster != 0) {
+            total = read_by_cluster(ent->cluster, ent->size, stage, XTUI_STAGE_MAX_BYTES);
+        } else {
+            return false;
+        }
+
+        if (!ensure_pane_part(dst_part)) return false;
+        FILE *fout = open_sd_file(dst_path, "wb");
+        if (!fout) return false;
+
+        uint32_t written = 0;
+        while (written < total) {
+            uint32_t chunk = total - written;
+            if (chunk > 8192U) chunk = 8192U;
+            if (fl_fwrite(stage + written, 1, (int)chunk, fout) != (int)chunk) {
+                fl_fclose(fout);
+                return false;
+            }
+            written += chunk;
+        }
+        fl_fclose(fout);
+        if (out_written) *out_written = written;
+        return true;
+    }
+
+    if (!ensure_pane_part(src_part)) return false;
     FILE *fin = open_sd_file(src_path, "rb");
     FILE *fout = open_sd_file(dst_path, "wb");
     if (!fout) {
@@ -195,12 +247,12 @@ static bool copy_sd_file(const char *src_path, const dir_entry_t *ent, const cha
     return true;
 }
 
-static void run_sd_binary(const char *full_path, const dir_entry_t *ent) {
-        uint8_t *load_addr = (uint8_t *)XTUI_STAGE_ADDR;
-        uint32_t max_bytes = XTUI_STAGE_MAX_BYTES;
-	
+static void run_sd_binary(int part, const char *full_path, const dir_entry_t *ent) {
+    uint8_t *load_addr = (uint8_t *)XTUI_STAGE_ADDR;
+    uint32_t max_bytes = XTUI_STAGE_MAX_BYTES;
     uint32_t total     = 0;
 
+    ensure_pane_part(part);
     FILE *f = open_sd_file(full_path, "rb");
     if (f) {
         int c = 0;
@@ -240,6 +292,14 @@ static union {
 static void load_dir_pane(dir_pane_t *dp) {
     dp->count = 0;
 
+    if (!ensure_pane_part(dp->part)) {
+        strcpy(dp->files[0].name, "<SD Partition Not Ready>");
+        dp->files[0].size = 0; dp->files[0].cluster = 0;
+        dp->files[0].write_date = 0; dp->files[0].write_time = 0;
+        dp->files[0].is_dir = false;
+        dp->count = 1;
+        return;
+    }
     if (!sd_inited) {
         sd_inited = (SD_check_support() && SD_FAT_initialize());
     }
@@ -790,10 +850,11 @@ static void rebuild_view_lines(int pane_w) {
     }
 }
 
-static void open_file_preview(const char *full_path, const dir_entry_t *ent, int right_w) {
+static void open_file_preview(int part, const char *full_path, const dir_entry_t *ent, int right_w) {
     strncpy(active_file, full_path, sizeof(active_file) - 1);
     active_file[sizeof(active_file) - 1] = '\0';
 
+    ensure_pane_part(part);
     FILE *f = open_sd_file(full_path, "rb");
     if (f) {
         int n = fl_fread(view_buf, 1, VIEW_BUF_SIZE, f);
@@ -1008,6 +1069,7 @@ void xtui_rom_mon_shell(void) {
     xtui_init();
 }
 
+#if 0
 static void refresh_remote_cwd(void) {
     char raw_pwd[120];
     if (xtui_kermit_remote_pwd(raw_pwd, sizeof(raw_pwd))) {
@@ -1015,6 +1077,7 @@ static void refresh_remote_cwd(void) {
         mcBusywait(100000);
     }
 }
+#endif
 
 static void set_remote_title_from_pwd(const char *pwd) {
     if (pwd && pwd[0] != '\0') {
@@ -1059,10 +1122,15 @@ void kmain(void) {
     right_list.item_count = right_pane.count;
 
     while (true) {
+            static char left_title[72], right_title[72];
+            snprintf(left_title,  sizeof(left_title),  "%d:%s", left_pane.part,  left_pane.path);
+            snprintf(right_title, sizeof(right_title), "%d:%s", right_pane.part, right_pane.path);
+
             bool right_is_dir = (view_mode == VIEW_DIR);
-	    right_list.title = (view_mode == VIEW_DIR)    ? right_pane.path :
-	                       (view_mode == VIEW_REMOTE) ? remote_cwd :
-	                                                    active_file;
+            left_list.title   = left_title;
+            right_list.title  = (view_mode == VIEW_DIR)    ? right_title :
+                                (view_mode == VIEW_REMOTE) ? remote_cwd :
+                                                             active_file;
 
             const char *mode_tag = (view_mode == VIEW_DIR)    ? "DIR" :
                                    (view_mode == VIEW_REMOTE) ? "RMT" :
@@ -1114,6 +1182,25 @@ void kmain(void) {
             } else if (view_hscroll < 208) {
                 view_hscroll += 4;
             }
+    } else if (ev.type == EV_KEY_CHAR && ev.ch >= '1' && ev.ch <= '4') {
+        if (view_mode == VIEW_REMOTE && right_list.focused) {
+            xtui_message_box("SD Partition", "Switch to left SD pane first", "to select partition 1..4.");
+        } else {
+            int target_part = ev.ch - '1';
+            const sd_part_info_t *pi = sd_part_get_info(target_part);
+            if (!pi || !pi->valid) {
+                char msg[48];
+                snprintf(msg, sizeof(msg), "Partition %d not present on SD.", target_part);
+                xtui_message_box("SD Partition", msg, "");
+            } else {
+                src_dp->part = target_part;
+                strcpy(src_dp->path, "/");
+                load_dir_pane(src_dp);
+                src_ls->item_count = src_dp->count;
+                src_ls->top_index  = 0;
+                src_ls->sel_index  = 0;
+            }
+        }
     } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'v' || ev.ch == 'V')) {
         if (view_mode == VIEW_REMOTE) {
             if (right_list.sel_index < remote_count && !remote_files[right_list.sel_index].is_dir) {
@@ -1159,7 +1246,7 @@ void kmain(void) {
                     const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
                     char path[160];
                     build_child_path(path, sizeof(path), src_dp->path, sel->name);
-                    open_file_preview(path, sel, rght_w);
+                    open_file_preview(src_dp->part, path, sel, rght_w);
                 } else {
                     rebuild_view_lines(rght_w);
                 }
@@ -1227,6 +1314,7 @@ void kmain(void) {
         if (xtui_confirm_box("Print Local SD File", "Upload & spool to host printer?", sel->name)) {
             char path[160];
             build_child_path(path, sizeof(path), src_dp->path, sel->name);
+	    ensure_pane_part(src_dp->part);
             if (xtui_kermit_send(path, sel->name, sel->cluster, sel->size)) {
                 mcBusywait(150000);
                 if (xtui_kermit_remote_print(sel->name)) {
@@ -1250,6 +1338,7 @@ void kmain(void) {
     if (view_mode == VIEW_REMOTE && !is_move) {
         if (right_list.focused) {
             if (right_list.sel_index < remote_count && !remote_files[right_list.sel_index].is_dir) {
+                ensure_pane_part(left_pane.part);
                 if (xtui_kermit_remote_get(remote_files[right_list.sel_index].name, left_pane.path)) {
                     load_dir_pane(&left_pane);
                     left_list.item_count = left_pane.count;
@@ -1258,8 +1347,10 @@ void kmain(void) {
         } else if (left_list.sel_index < left_pane.count && !left_pane.files[left_list.sel_index].is_dir) {
             const dir_entry_t *sel = &left_pane.files[left_list.sel_index];
             char path[160];
+            ensure_pane_part(left_pane.part);
             build_child_path(path, sizeof(path), left_pane.path, sel->name);
             if (xtui_kermit_send(path, sel->name, sel->cluster, sel->size)) {
+                mcBusywait(150000);
                 int cnt = xtui_kermit_remote_dir(remote_files, 128);
                 if (cnt > 0) {
                     remote_count = cnt;
@@ -1269,7 +1360,7 @@ void kmain(void) {
         }
     } else if (view_mode != VIEW_DIR) {
         xtui_message_box(is_move ? "Move File" : "Copy File", "Press [V] first to open", "destination folder on right.");
-    } else if (strcmp(src_dp->path, dst_dp->path) == 0) {
+    } else if (src_dp->part == dst_dp->part && strcmp(src_dp->path, dst_dp->path) == 0) {
         xtui_message_box(is_move ? "Move File" : "Copy File", "Source and destination", "directories are the same!");
     } else if (src_ls->sel_index < src_dp->count && !src_dp->files[src_ls->sel_index].is_dir) {
         const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
@@ -1278,13 +1369,15 @@ void kmain(void) {
         build_child_path(dst_path, sizeof(dst_path), dst_dp->path, sel->name);
 
         bool ok_go = true;
+        ensure_pane_part(dst_dp->part);
         if (sd_file_exists(dst_path)) {
             ok_go = xtui_confirm_box("Overwrite File?", "Destination already exists:", dst_path);
         }
         if (ok_go) {
             uint32_t written = 0;
-            if (copy_sd_file(src_path, sel, dst_path, &written)) {
+            if (copy_sd_file(src_dp->part, src_path, sel, dst_dp->part, dst_path, &written)) {
                 if (is_move) {
+                    ensure_pane_part(src_dp->part);
                     if (written == sel->size) {
                         int rc = fl_remove(src_path);
                         if (rc != 0 && src_path[0] == '/') rc = fl_remove(src_path + 1);
@@ -1301,8 +1394,6 @@ void kmain(void) {
                 xtui_message_box(is_move ? "Move Error" : "Copy Error", "Failed writing:", dst_path);
             }
         }
-	if (view_mode == VIEW_REMOTE) 
-		xtui_kermit_remote_finish();
     }
 } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'd' || ev.ch == 'D')) {
     if (view_mode == VIEW_REMOTE && right_list.focused) {
@@ -1337,6 +1428,7 @@ void kmain(void) {
                 char target[160];
                 build_child_path(target, sizeof(target), src_dp->path, sel->name);
                 if (xtui_confirm_box("Confirm Delete", "Permanently delete file?", target)) {
+		    ensure_pane_part(src_dp->part);
                     int rc = fl_remove(target);
                     if (rc != 0 && target[0] == '/') rc = fl_remove(target + 1);
                     if (rc == 0) {
@@ -1365,11 +1457,13 @@ void kmain(void) {
                     char old_path[160], new_path[160];
                     build_child_path(old_path, sizeof(old_path), src_dp->path, sel->name);
                     build_child_path(new_path, sizeof(new_path), src_dp->path, new_name);
+		    ensure_pane_part(src_dp->part);
                     if (sd_file_exists(new_path)) {
                         xtui_message_box("Rename Error", "Target already exists:", new_path);
                     } else {
                         uint32_t written = 0;
-                        if (copy_sd_file(old_path, sel, new_path, &written) && written == sel->size) {
+			ensure_pane_part(src_dp->part);
+			if (copy_sd_file(src_dp->part, old_path, sel, src_dp->part, new_path, &written) && written == sel->size) {
                             fl_remove(old_path[0] == '/' ? old_path + 1 : old_path);
                             load_dir_pane(src_dp);
                             src_ls->item_count = src_dp->count;
@@ -1388,6 +1482,7 @@ void kmain(void) {
             if (xtui_input_box("Create Directory", "New folder name:", dir_name, sizeof(dir_name))) {
                 char new_dir[160];
                 build_child_path(new_dir, sizeof(new_dir), src_dp->path, dir_name);
+		ensure_pane_part(src_dp->part);
                 if (fl_createdirectory(new_dir) || (new_dir[0] == '/' && fl_createdirectory(new_dir + 1))) {
                     load_dir_pane(src_dp);
                     src_ls->item_count = src_dp->count;
@@ -1404,6 +1499,7 @@ void kmain(void) {
             if (xtui_input_box("Create Empty File", "New filename:", file_name, sizeof(file_name))) {
                 char new_file[160];
                 build_child_path(new_file, sizeof(new_file), src_dp->path, file_name);
+		ensure_pane_part(src_dp->part);
                 if (sd_file_exists(new_file)) {
                     xtui_message_box("New File Error", "File already exists:", new_file);
                 } else {
@@ -1457,6 +1553,7 @@ void kmain(void) {
 
                 if (proceed) {
                     bool was_60 = (xtui_rows() == 60);
+		    ensure_pane_part(src_dp->part);
                     xtui_shutdown();
                     if (is_scr) {
                         forth_screen_editor_file(path, scr_num);
@@ -1476,13 +1573,14 @@ void kmain(void) {
                     left_list.item_count  = left_pane.count;
                     right_list.item_count = right_pane.count;
                     if (view_mode != VIEW_DIR) {
-                        open_file_preview(path, sel, rght_w);
+                        open_file_preview(src_dp->part, path, sel, rght_w);
                         right_list.item_count = view_row_count;
                     }
                 }
             }
         }
 } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'g' || ev.ch == 'G')) {
+    ensure_pane_part(src_dp->part);
     if (xtui_kermit_get(src_dp->path)) {
         load_dir_pane(&left_pane);
         load_dir_pane(&right_pane);
@@ -1494,6 +1592,7 @@ void kmain(void) {
         const dir_entry_t *sel = &src_dp->files[src_ls->sel_index];
         char path[160];
         build_child_path(path, sizeof(path), src_dp->path, sel->name);
+	ensure_pane_part(src_dp->part);
 	(void)xtui_kermit_send(path, sel->name, sel->cluster, sel->size);
     }
     
@@ -1512,11 +1611,15 @@ void kmain(void) {
                 } else {
                     char path[160];
                     build_child_path(path, sizeof(path), src_dp->path, sel->name);
-                    run_sd_binary(path, sel);
-                    load_dir_pane(&left_pane);
-                    load_dir_pane(&right_pane);
-                    left_list.item_count = left_pane.count;
-                    if (view_mode == VIEW_DIR) right_list.item_count = right_pane.count;
+		    char args_buf[128] = "";
+		    if (xtui_input_box("Run Binary", "Arguments (blank for none):", args_buf, sizeof(args_buf))) {
+		        rosco_set_args_from_cmdline(sel->name, args_buf);
+		        run_sd_binary(src_dp->part, path, sel);
+		        load_dir_pane(&left_pane);
+		        load_dir_pane(&right_pane);
+		        left_list.item_count = left_pane.count;
+		        if (view_mode == VIEW_DIR) right_list.item_count = right_pane.count;
+		    }
                 }
             }
         }
@@ -1548,6 +1651,7 @@ void kmain(void) {
                         }
                     }
                 } else {
+		    ensure_pane_part(left_pane.part);
                     if (xtui_kermit_remote_get(re->name, left_pane.path)) {
                         load_dir_pane(&left_pane);
                         left_list.item_count = left_pane.count;
@@ -1570,17 +1674,19 @@ void kmain(void) {
                     build_child_path(path, sizeof(path), dp->path, sel->name);
 
                     if (view_mode == VIEW_HEX) {
-                        open_file_preview(path, sel, rght_w);
+                        open_file_preview(dp->part, path, sel, rght_w);
                         right_list.item_count = view_row_count;
                         right_list.top_index  = 0;
                         right_list.sel_index  = 0;
                     } else if (has_ext_ci(sel->name, "BIN")) {
-                        run_sd_binary(path, sel);
+			rosco_set_args_from_cmdline(sel->name, "");
+			run_sd_binary(dp->part, path, sel);
                         load_dir_pane(&left_pane);
                         load_dir_pane(&right_pane);
                         left_list.item_count = left_pane.count;
                         if (view_mode == VIEW_DIR) right_list.item_count = right_pane.count;
                     } else if (has_ext_ci(sel->name, "XRA")) {
+			    ensure_pane_part(dp->part);
 			    xra_view_status_t st = xra_view_file(path);
 			    if (st == XRA_VIEW_ERR_OPEN) {
 			        xtui_message_box("XRA Viewer", "Cannot open image:", path);
@@ -1592,7 +1698,7 @@ void kmain(void) {
 			        xtui_init();
 			    }
                     } else {
-                        open_file_preview(path, sel, rght_w);
+                        open_file_preview(dp->part, path, sel, rght_w);
                         right_list.item_count = view_row_count;
                         right_list.top_index  = 0;
                         right_list.sel_index  = 0;

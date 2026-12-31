@@ -8,6 +8,8 @@
 #include "term.h"
 #include "debug.h"
 #include "../mem_map.h"
+#include "../sd_part.h"
+#include "../rosco_args.h"
 
 extern void cmd_regs(char *args);
 extern void cmd_bp(char *args);
@@ -377,6 +379,42 @@ static void cmd_bits(char *args) {
     e68Println("\r\nBit control exited.");
 }
 
+static void cmd_part(char *args) {
+    if (!sd_part_init()) {
+        e68Println("[ERR] SD card not detected.");
+        return;
+    }
+    char *p = skip_spaces(args);
+    if (*p == '\0') {
+        int cur = sd_part_current();
+        e68Println("MBR FAT Partitions:");
+        for (int i = 0; i < SD_MAX_PARTITIONS; i++) {
+            const sd_part_info_t *pi = sd_part_get_info(i);
+            if (!pi || !pi->valid) continue;
+            char line[80];
+            uint32_t mb = pi->sector_count / 2048UL;
+            snprintf(line, sizeof(line), "  [%d] Type 0x%02X | LBA 0x%08lX | %lu MB%s",
+                     i, pi->type, (unsigned long)pi->lba_start, (unsigned long)mb,
+                     (i == cur) ? "  <-- ACTIVE" : "");
+            e68Println(line);
+        }
+        e68Println("Usage: part <0-3>");
+        return;
+    }
+    int idx = *p - '0';
+    if (idx < 0 || idx >= SD_MAX_PARTITIONS || p[1] != '\0') {
+        e68Println("Usage: part <0-3>");
+        return;
+    }
+    if (sd_part_mount(idx)) {
+        char msg[48];
+        snprintf(msg, sizeof(msg), "Mounted SD partition %d.", idx);
+        e68Println(msg);
+    } else {
+        e68Println("[ERR] Partition invalid or mount failed.");
+    }
+}
+
 void mon_print_help(void) {
     e68Println("\r\n--- rosco_m68k Pro (68030) Monitor ---");
     e68Println("  dis [addr] [lines]     - Disassemble 68000/68030 code");
@@ -397,8 +435,9 @@ void mon_print_help(void) {
     e68Println("  temp / owid            - Read DS18B20 temp / 64-bit ROM ID");
     e68Println("  irqtest [2|3|5|6]      - Test JP3 IRQ with DS1307 1Hz SQW");
     e68Println("  btnirq / logger        - Debounced button IRQ / data logger");
+    e68Println("  part [0-3]             - List/select SD card FAT partition");
     e68Println("  load <file> [addr] | save <file> <start> <end|+len>");
-    e68Println("  run <file> | rx | rxs | rxg | go [addr]");
+    e68Println("  run <file> [args...] | rx | rxs | rxg | go [addr]");
     e68Println("  reg / bp / bc / sym    - Registers, breakpoints, symbols");
     e68Println("  mode [1-4] | bootcfg | con [serial|vga]");
     e68Println("  c / f / cls / q / ?    - Cache/Flush/Cls/Quit/Help\r\n");
@@ -423,12 +462,24 @@ bool mon_exec_line(mon_state_t *st, char *line) {
     if (strncmp(p, "go", 2) == 0 && (p[2] == '\0' || p[2] == ' ')) { cmd_go(last_load_addr, p + 2); return true; }
     if (strncmp(p, "load", 4) == 0 && (p[4] == '\0' || p[4] == ' ')) { cmd_load(p + 4); return true; }
     if (strncmp(p, "save", 4) == 0 && (p[4] == '\0' || p[4] == ' ')) { cmd_save(p + 4); return true; }
+    if (strncmp(p, "part", 4) == 0 && (p[4] == '\0' || p[4] == ' ' || p[4] == '\t')) { cmd_part(p + 4); return true; }
     if (strncmp(p, "run", 3) == 0 && (p[3] == '\0' || p[3] == ' ' || p[3] == '\t')) {
-        char *fname = skip_spaces(p + 3);
-        if (*fname == '\0') e68Println("Usage: run <filename>");
-        else if (load_sd_binary(fname, (uint32_t)ROSCO_STAGE_ADDR)) {
-            char empty_arg[1] = "";
-            cmd_go((uint32_t)ROSCO_STAGE_ADDR, empty_arg);
+        char *rest = skip_spaces(p + 3);
+        if (*rest == '\0') {
+            e68Println("Usage: run <filename> [arg1 arg2 ...]");
+        } else {
+            char fname[64];
+            int fn_len = 0;
+            while (*rest && *rest != ' ' && *rest != '\t' && fn_len < (int)sizeof(fname) - 1) {
+                fname[fn_len++] = *rest++;
+            }
+            fname[fn_len] = '\0';
+            char *run_args = skip_spaces(rest);
+            rosco_set_args_from_cmdline(fname, run_args);
+            if (load_sd_binary(fname, (uint32_t)ROSCO_STAGE_ADDR)) {
+                char empty_arg[1] = "";
+                cmd_go((uint32_t)ROSCO_STAGE_ADDR, empty_arg);
+            }
         }
         return true;
     }
