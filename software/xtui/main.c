@@ -58,6 +58,7 @@ static xtui_remote_entry_t remote_files[128];
 static int                 remote_count = 0;
 static char                remote_cwd[128] = "HOST:/";
 static bool                remote_connected = false;
+static char remote_host_addr[32] = "192.168.178.1:1649";
 
 static uint8_t     view_buf[VIEW_BUF_SIZE];
 static uint32_t    view_len = 0;
@@ -1269,33 +1270,57 @@ void kmain(void) {
     } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'o' || ev.ch == 'O')) {
         if (view_mode == VIEW_REMOTE || remote_connected) {
             xtui_kermit_remote_finish();
+            if (xtui_kermit_get_transport() == XTUI_KERMIT_XPORT_TCP) {
+                xtui_kermit_tcp_close();
+            }
             remote_connected = false;
             view_mode        = VIEW_DIR;
             load_dir_pane(&right_pane);
             right_list.item_count = right_pane.count;
             right_list.top_index  = 0;
             right_list.sel_index  = 0;
-        } else if (xtui_confirm_box("Kermit Remote Host", "Run 'server' in C-Kermit on host,", "then press Y to connect:")) {
-            char pwd[120];
-            if (xtui_kermit_remote_cwd(".", pwd, sizeof(pwd))) {
-                set_remote_title_from_pwd(pwd);
-                mcBusywait(150000);
-            }
-            int cnt = xtui_kermit_remote_dir(remote_files, 128);
-            if (cnt > 0) {
-                remote_connected      = true;
-                remote_count          = cnt;
-                view_mode             = VIEW_REMOTE;
-                right_list.item_count = remote_count;
-                right_list.top_index  = 0;
-                right_list.sel_index  = 0;
-                left_list.focused     = false;
-                right_list.focused    = true;
-            } else {
-                xtui_message_box("Remote Connect Error", "No directory response from", "C-Kermit server.");
+        } else {
+            char host_buf[32] = "";
+            if (xtui_input_box("Kermit Remote Host", "Blank=Serial, or host IP:port:", host_buf, sizeof(host_buf))) {
+                bool xport_ok = true;
+                if (host_buf[0] != '\0') {
+                    if (xtui_kermit_tcp_connect(host_buf)) {
+                        strncpy(remote_host_addr, host_buf, sizeof(remote_host_addr) - 1);
+                        remote_host_addr[sizeof(remote_host_addr) - 1] = '\0';
+                    } else {
+                        xtui_message_box("TCP Connect Error", "Cannot connect W5500 to:", host_buf);
+                        xport_ok = false;
+                    }
+                } else {
+                    xtui_kermit_set_transport(XTUI_KERMIT_XPORT_SERIAL);
+                }
+
+                if (xport_ok) {
+                    char pwd[120];
+                    if (xtui_kermit_remote_cwd(".", pwd, sizeof(pwd))) {
+                        set_remote_title_from_pwd(pwd);
+                        mcBusywait(150000);
+                    }
+                    int cnt = xtui_kermit_remote_dir(remote_files, 128);
+                    if (cnt > 0) {
+                        remote_connected      = true;
+                        remote_count          = cnt;
+                        view_mode             = VIEW_REMOTE;
+                        right_list.item_count = remote_count;
+                        right_list.top_index  = 0;
+                        right_list.sel_index  = 0;
+                        left_list.focused     = false;
+                        right_list.focused    = true;
+                    } else {
+                        if (xtui_kermit_get_transport() == XTUI_KERMIT_XPORT_TCP) {
+                            xtui_kermit_tcp_close();
+                        }
+                        xtui_message_box("Remote Connect Error", "No directory response from", "C-Kermit server.");
+                    }
+                }
             }
         }
-} else if (ev.type == EV_KEY_CHAR && (ev.ch == 'p' || ev.ch == 'P')) {
+    } else if (ev.type == EV_KEY_CHAR && (ev.ch == 'p' || ev.ch == 'P')) {
     if (!remote_connected && view_mode != VIEW_REMOTE) {
         xtui_message_box("Remote Print", "Connect to Kermit server", "([O]nl) first to print.");
     } else if (view_mode == VIEW_REMOTE && right_list.focused) {

@@ -8,6 +8,112 @@
 #include <sdfat.h>
 #include "cdefs.h"
 #include "kermit.h"
+#include "w5500_tcp.h"
+
+#define KERMIT_TCP_SOCK 0U
+
+static const w5500_net_cfg_t default_lan_cfg = {
+    .mac  = { 0x48, 0x53, 0x00, 0x57, 0x55, 0x00 },
+    .ip   = { 192, 168, 178, 226 },
+    .mask = { 255, 255, 255, 0 },
+    .gw   = { 192, 168, 178, 1 }
+};
+
+static xtui_kermit_xport_t kermit_xport = XTUI_KERMIT_XPORT_SERIAL;
+static bool    w5500_inited = false;
+static uint16_t tcp_local_port = 41000U;
+
+static uint8_t  tcp_rx_ring[1024];
+static uint16_t tcp_rx_head = 0U;
+static uint16_t tcp_rx_tail = 0U;
+
+static uint8_t  tcp_tx_buf[512];
+static uint16_t tcp_tx_len = 0U;
+
+static void tcp_tx_flush(void) {
+    if (tcp_tx_len > 0U) {
+        (void)w5500_tcp_send(KERMIT_TCP_SOCK, tcp_tx_buf, tcp_tx_len);
+        tcp_tx_len = 0U;
+    }
+}
+
+static bool parse_ipv4_port(const char *s, uint8_t out_ip[4], uint16_t *out_port) {
+    uint32_t oct[4] = { 0, 0, 0, 0 };
+    int idx = 0;
+    while (*s && idx < 4) {
+        if (*s < '0' || *s > '9') return false;
+        uint32_t v = 0;
+        while (*s >= '0' && *s <= '9') {
+            v = v * 10U + (uint32_t)(*s++ - '0');
+        }
+        if (v > 255U) return false;
+        oct[idx++] = v;
+        if (idx < 4) {
+            if (*s != '.') return false;
+            s++;
+        }
+    }
+    if (idx != 4) return false;
+    for (int i = 0; i < 4; i++) out_ip[i] = (uint8_t)oct[i];
+
+    uint16_t port = 1649U; /* Default Kermit TCP port */
+    if (*s == ':') {
+        s++;
+        if (*s < '0' || *s > '9') return false;
+        uint32_t p = 0;
+        while (*s >= '0' && *s <= '9') p = p * 10U + (uint32_t)(*s++ - '0');
+        if (p == 0U || p > 65535U) return false;
+        port = (uint16_t)p;
+    }
+    if (*s != '\0') return false;
+    *out_port = port;
+    return true;
+}
+
+void xtui_kermit_set_transport(xtui_kermit_xport_t mode) {
+    kermit_xport = mode;
+}
+
+xtui_kermit_xport_t xtui_kermit_get_transport(void) {
+    return kermit_xport;
+}
+
+bool xtui_kermit_tcp_connect(const char *host_port) {
+    uint8_t dest_ip[4];
+    uint16_t dest_port = 1649U;
+    if (!parse_ipv4_port(host_port, dest_ip, &dest_port)) return false;
+
+    if (!w5500_inited) {
+        if (!w5500_net_init(&default_lan_cfg)) return false;
+        w5500_inited = true;
+    }
+
+    tcp_rx_head = 0U;
+    tcp_rx_tail = 0U;
+    tcp_tx_len  = 0U;
+
+    if (++tcp_local_port > 60000U) tcp_local_port = 41000U;
+    if (!w5500_tcp_connect(KERMIT_TCP_SOCK, dest_ip, dest_port, tcp_local_port)) return false;
+
+    for (uint32_t t = 0; t < 250000UL; t++) {
+        if (w5500_tcp_is_established(KERMIT_TCP_SOCK)) {
+            kermit_xport = XTUI_KERMIT_XPORT_TCP;
+            return true;
+        }
+        if (w5500_sock_status(KERMIT_TCP_SOCK) == 0x00U) break; /* SOCK_CLOSED */
+        mcBusywait(10);
+    }
+    w5500_tcp_close(KERMIT_TCP_SOCK);
+    return false;
+}
+
+void xtui_kermit_tcp_close(void) {
+    tcp_tx_flush();
+    w5500_tcp_disconnect(KERMIT_TCP_SOCK);
+    mcBusywait(20000);
+    w5500_tcp_close(KERMIT_TCP_SOCK);
+    kermit_xport = XTUI_KERMIT_XPORT_SERIAL;
+}
 
 extern uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *dst, uint32_t max_bytes);
 
@@ -81,7 +187,41 @@ static void update_progress(uint32_t add_bytes) {
     xtui_refresh();
 }
 
+static void kermit_drain_input(void) {
+    if (kermit_xport == XTUI_KERMIT_XPORT_TCP) {
+        tcp_rx_head = tcp_rx_tail = 0U;
+        uint8_t dump[128];
+        while (w5500_tcp_recv(KERMIT_TCP_SOCK, dump, sizeof(dump)) > 0U) { }
+        return;
+    }
+    kermit_drain_input();
+}
+
 static int duart_rx_byte(void) {
+    if (kermit_xport == XTUI_KERMIT_XPORT_TCP) {
+        while (tcp_rx_tail == tcp_rx_head) {
+            if ((*DUART_SRB_REG & 0x01U) != 0) {
+                uint8_t b = *DUART_RHRB_REG;
+                if (prev_ikbd_b == 0xF6U && b == 0x01U) {
+                    rx_aborted = true;
+                    return -1;
+                }
+                prev_ikbd_b = b;
+            }
+            if (!w5500_tcp_is_established(KERMIT_TCP_SOCK) && w5500_tcp_rx_avail(KERMIT_TCP_SOCK) == 0U) {
+                return -1;
+            }
+            uint16_t n = w5500_tcp_recv(KERMIT_TCP_SOCK, tcp_rx_ring, sizeof(tcp_rx_ring));
+            if (n > 0U) {
+                tcp_rx_tail = 0U;
+                tcp_rx_head = n;
+                break;
+            }
+            mcBusywait(200);
+        }
+        return (int)tcp_rx_ring[tcp_rx_tail++];
+    }
+
     while ((*DUART_SRA_REG & 0x01U) == 0) {
         if ((*DUART_SRB_REG & 0x01U) != 0) {
             uint8_t b = *DUART_RHRB_REG;
@@ -96,6 +236,11 @@ static int duart_rx_byte(void) {
 }
 
 static void duart_tx_byte(uint8_t ch) {
+	if (kermit_xport == XTUI_KERMIT_XPORT_TCP) {
+	    if (tcp_tx_len < sizeof(tcp_tx_buf)) tcp_tx_buf[tcp_tx_len++] = ch;
+	    if (ch == 0x0DU || tcp_tx_len >= sizeof(tcp_tx_buf)) tcp_tx_flush();
+	    return;
+	}
     while ((*DUART_SRA_REG & 0x04U) == 0) { }
     *DUART_TBA_REG = ch;
 }
@@ -232,7 +377,7 @@ static uint32_t kermit_receive(uint32_t dest_addr, char *filename_out, uint32_t 
 bool xtui_kermit_get(const char *target_dir) {
     draw_kermit_banner("E-Kermit Receive", "Send file from host now (115200 8N1)...", "Press [Esc] on IKBD to abort");
 
-    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+    kermit_drain_input();
 
     static char fname[64];
     uint32_t bytes = kermit_receive(KERMIT_STAGE_ADDR, fname, sizeof(fname));
@@ -347,7 +492,7 @@ bool xtui_kermit_send(const char *full_path, const char *short_name, uint32_t cl
     reset_progress("TX");
 
     draw_kermit_banner("E-Kermit Send", "Start Kermit receiver on host now...", short_name);
-    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+    kermit_drain_input();
 
     const char *base_name = short_name;
     for (const char *p = short_name; *p; p++) {
@@ -544,7 +689,7 @@ static int ksrv_decode_kermit_text(const uint8_t *src, int slen, char *dst, int 
 bool xtui_kermit_remote_cwd(const char *subdir, char *out_cwd, int max_cwd) {
     if (out_cwd && max_cwd > 0) out_cwd[0] = '\0';
     if (!subdir || subdir[0] == '\0') return true;
-    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+    kermit_drain_input();
 
     int slen = (int)strlen(subdir);
     if (slen > 90) slen = 90;
@@ -601,7 +746,7 @@ bool xtui_kermit_remote_cwd(const char *subdir, char *out_cwd, int max_cwd) {
 bool xtui_kermit_remote_pwd(char *out_cwd, int max_cwd) {
     if (!out_cwd || max_cwd <= 1) return false;
     out_cwd[0] = '\0';
-    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+    kermit_drain_input();
 
     uint8_t cmd = 'P'; /* 'G' Generic Cmd: 'P' = REMOTE PWD */
     ksrv_send_pkt(0, 'G', &cmd, 1);
@@ -730,7 +875,7 @@ int xtui_kermit_remote_dir(xtui_remote_entry_t *entries, int max_entries) {
     entries[count].is_dir = true;
     count++;
 
-    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+    kermit_drain_input();
 
     static const uint8_t dir_cmd[3] = { 'D', '!', '.' }; /* 'C' Generic Cmd: 'D' + tochar(1) + "." */
     ksrv_send_pkt(0, 'G', dir_cmd, 3);
@@ -785,7 +930,7 @@ bool xtui_kermit_remote_get(const char *remote_name, const char *target_dir) {
     if (!remote_name || remote_name[0] == '\0') return false;
 
     draw_kermit_banner("Remote Kermit Get", "Requesting file from server...", remote_name);
-    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+    kermit_drain_input();
 
     int nlen = (int)strlen(remote_name);
     if (nlen > 90) nlen = 90;
@@ -838,7 +983,7 @@ bool xtui_kermit_remote_get(const char *remote_name, const char *target_dir) {
 
 int xtui_kermit_remote_type(const char *remote_name, uint8_t *dst_buf, uint32_t max_bytes) {
     if (!remote_name || remote_name[0] == '\0' || !dst_buf || max_bytes < 2U) return -1;
-    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+    kermit_drain_input();
 
     int slen = (int)strlen(remote_name);
     if (slen > 90) slen = 90;
@@ -878,7 +1023,7 @@ int xtui_kermit_remote_type(const char *remote_name, uint8_t *dst_buf, uint32_t 
 
 bool xtui_kermit_remote_print(const char *remote_name) {
     if (!remote_name || remote_name[0] == '\0') return false;
-    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+    kermit_drain_input();
 
     char cmd[104];
     snprintf(cmd, sizeof(cmd), "lpr %s", remote_name);
@@ -907,7 +1052,7 @@ bool xtui_kermit_remote_print(const char *remote_name) {
 
 bool xtui_kermit_remote_del(const char *remote_name) {
     if (!remote_name || remote_name[0] == '\0') return false;
-    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+    kermit_drain_input();
 
     int slen = (int)strlen(remote_name);
     if (slen > 90) slen = 90;
@@ -946,7 +1091,7 @@ bool xtui_kermit_remote_del(const char *remote_name) {
 }
 
 void xtui_kermit_remote_finish(void) {
-    while ((*DUART_SRA_REG & 0x01U) != 0) (void)*DUART_RBA_REG;
+    kermit_drain_input();
     ksrv_send_pkt(0, 'F', (const uint8_t *)0, 0);
     uint8_t seq = 0;
     char rtype = 0;

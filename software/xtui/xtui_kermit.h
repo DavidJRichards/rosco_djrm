@@ -10,6 +10,21 @@ typedef struct {
     bool     is_dir;
 } xtui_remote_entry_t;
 
+typedef enum {
+    XTUI_KERMIT_XPORT_SERIAL = 0,
+    XTUI_KERMIT_XPORT_TCP    = 1
+} xtui_kermit_xport_t;
+
+/* Select Serial (DUART A) or TCP (W5500 Socket 0) transport */
+void xtui_kermit_set_transport(xtui_kermit_xport_t mode);
+xtui_kermit_xport_t xtui_kermit_get_transport(void);
+
+/* Initialize W5500 LAN (192.168.178.226) and connect TCP Socket 0 to host_ip:port (e.g. "192.168.178.20:1649") */
+bool xtui_kermit_tcp_connect(const char *host_port);
+
+/* Disconnect and close TCP Socket 0 */
+void xtui_kermit_tcp_close(void);
+
 /* Receive a file via E-Kermit over DUART Channel A directly into target_dir. */
 bool xtui_kermit_get(const char *target_dir);
 

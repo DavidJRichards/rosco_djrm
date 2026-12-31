@@ -107,27 +107,31 @@ The `rosco_m68k` Classic v2 (`hugerom`) Flash ROM is partitioned into dedicated,
 ---
 ## 4. Shared Libraries (`software/common` & `software/rosco_hw`)
 
-Common firmware modules and ROM API headers shared across the applications:
+Common firmware modules, drivers, and ROM API headers shared across the applications:
 
 * **`software/common/mem_map.h`** — Shared C and GNU-assembler staging buffer definitions (`ROSCO_STAGE_ADDR = $00100000`, `ROSCO_STAGE_MAX_BYTES = $00080000`).
+* **`software/common/rosco_args.[ch]`** — Shared `argc`/`argv` command-line argument block (`ROSCO_ARGS_ADDR = $000F0000`, `"ARGS"` magic) for passing arguments into `.BIN` executables from `xtui` (`[X]`) and `mon_cmd` (`run <file> [args...]`).
+* **`software/common/sd_part.[ch]`** — MBR partition scanner and dynamic FAT16/FAT32 partition switcher (`0:`–`3:`) built atop `libsdfat`'s `fl_attach_media` hook.
+* **`software/common/net/`** — W5500 Ethernet SPI & TCP socket driver (`W5500.h`, `w5500_spi.[ch]`, `w5500_tcp.[ch]`, `w5500_dump.[ch]`) over DUART bit-banged SPI (`OP4`=SCK, `OP6`=MOSI, `IP2`=MISO, `OP7`=CS2).
 * **`software/common/xtui_rom_api.h`** — Client header and `"XAPI"` v1.0 service dispatch table (`$00E70008`) allowing RAM programs (`xkermit`, `kermit_cli`, `xedit`, `xview`, `figforth`, etc.) to call TUI widgets, editors, `.XRA` viewer, E-Kermit transfers, and the monitor shell directly out of `XTUI_R.BIN` Flash ROM.
 * **`software/common/edit/`** — Shared full-screen ANSI/Xosera general text editor (`xedit_core.[ch]`, supporting `LF`/`CRLF`/`CR`) and `16 × 64` FORTH screen block editor (`forth_scr_edit.[ch]`, `1,040`-byte padded stride).
 * **`software/common/view/`** — Shared Xosera `320×240` / `424×240` 8-bpp `.XRA` raw image viewer (`xra_view.[ch]`).
-* **`software/common/mon/mon_cmd.[ch]`** — Shared `68030` monitor command engine used by both `memmon` (`RAM`/`ROM`) and `xtui`'s embedded `[!]Sh` shell.
-* **`software/common/ekermit/`** — Bidirectional E-Kermit serial file transfer engine (`115200 8N1`).
+* **`software/common/mon/mon_cmd.[ch]`** — Shared `68030` monitor command engine (`part`, `run`, `dis`, `asm`, `i2cscan`, `rtc`, `temp`, `bootcfg`, etc.) used by both `memmon` (`RAM`/`ROM`) and `xtui`'s embedded `[!]Sh` shell.
+* **`software/common/ekermit/`** — Bidirectional E-Kermit file transfer engine.
 * **`software/rosco_hw/`** — Calibrated delays, bit-banged I2C (`$00F00043`), DS1307 RTC & 24C32 EEPROM drivers, DS18B20 1-Wire temperature sensor, 511-record circular logger, and parallel port / IRQ2 helpers.
 
 ## 5. Software Suite
 
 | Project | Description | Documentation |
 | :--- | :--- | :--- |
-| **xtui** | Zero-allocation TUI file commander (`80×30` to `106×60`), `.SCR` screen-numbered preview, shared text & FORTH screen editors (`[E]dit`), live C-Kermit Remote Host (`[O]nl`, `[V]iew`, `[P]rt`, `[D]el`), bidirectional E-Kermit (`[G]`/`[S]`), embedded `[!]Sh` monitor shell, `.XRA` viewer, and `"XAPI"` ROM image (`XTUI_R.BIN` at `$00E70000`) | `software/xtui/README.md` |
+| **xtui** | Zero-allocation multi-partition (`0:`–`3:`) TUI file commander (`80×30` to `106×60`), `.SCR` screen-numbered preview, shared text & FORTH screen editors (`[E]dit`), Serial & W5500 TCP Kermit Remote Host (`[O]nl`, `[V]iew`, `[P]rt`, `[D]el`), bidirectional E-Kermit (`[G]`/`[S]`), embedded `[!]Sh` monitor shell, `.XRA` viewer, and `"XAPI"` ROM image (`XTUI_R.BIN` at `$00E70000`) | `software/xtui/README.md` |
 | **kermit_cli** | Interactive command-line Kermit server client (`KCLI.BIN`) supporting `dir`, `cd`, `type`, `print`, `fin`, `lls`, `lcd`, `get`, and `put` (via `XTUI` ROM API) | `software/common/xtui_rom_api.h` |
 | **xkermit** | Lightweight menu-driven E-Kermit serial file transfer tool (`XKERMIT.BIN`) powered by the `XTUI` ROM API (`$00E70008`) | `software/common/xtui_rom_api.h` |
-| **xedit** | Standalone multi-purpose full-screen Xosera editor (`XEDIT.BIN`) supporting both general text files (`LF`/`CRLF`/`CR`) and FORTH `16 × 64` `.SCR` screen files (uses `XTUI` ROM API when flashed) | `software/common/edit/` |
-| **xview** | Xosera `.XRA` raw image viewer (`XVIEW.BIN`) with Python conversion utility (`woodcut`, uses `XTUI` ROM API when flashed) | `software/xview/readme.md` |
+| **w5500_test** | W5500 Ethernet diagnostic & TCP echo server (`W5500TST.BIN`) verifying SPI register access, PHY link state, and Socket 0 TCP echo | `software/common/net/` |
+| **xedit** | Standalone multi-purpose full-screen Xosera editor (`XEDIT.BIN`) supporting both general text files (`LF`/`CRLF`/`CR`) and FORTH `16 × 64` `.SCR` screen files (accepts filename argument and uses `XTUI` ROM API when flashed) | `software/common/edit/` |
+| **xview** | Xosera `.XRA` raw image viewer (`XVIEW.BIN`) with Python conversion utility (`woodcut`, accepts filename argument and uses `XTUI` ROM API when flashed) | `software/xview/readme.md` |
 | **figforth** | 68000 fig-FORTH 1.0 (`FIGFORTH.BIN`) with Xosera `XANSI` cursor/console I/O, Kemojo IKBD support, FAT32 `/FORTH.SCR` block storage, `INCLUDE` text loader, and full-screen `16 × 64` `EDIT` screen editor | `software/figforth/README.md` |
-| **memmon** | `68030` hardware & symbolic monitor (`MEMMON.BIN` and `MEMMON_R.BIN` at `$00E50000`) with inline assembler, disassembler, bus probe, and EEPROM logger | `software/memmon/memmon.md` |
+| **memmon** | `68030` hardware & symbolic monitor (`MEMMON.BIN` and `MEMMON_R.BIN` at `$00E50000`) with inline assembler, disassembler, bus probe, SD partition switcher (`part`), and EEPROM logger | `software/memmon/memmon.md` |
 | **flash_memmon** | Multi-slot SST39SF0x0 Flash ROM programmer (`FLASHMEM.BIN`) for `/MEMMON_R.BIN` (`$00E50000`), `/XTUI_R.BIN` (`$00E70000`), `/EMUTOS.BIN` (`$00EB0000`/`$00EC0000`), and `/ROSCO_M68K.BIN` (`$00E00000`) with byte verification | `software/flash_memmon/README.md` |
 | **kemojo_ikbd** | Resident TSR (`ROSCODE1.BIN`) with UK IKBD keyboard/mouse support, `1 Hz` RTC `IRQ2` heartbeat, DS1307 NVRAM `bootcfg`, and cold-boot ROM/SD launcher | `software/kemojo_ikbd/readme.md` |
 | **xclock / x3d / exptest / disasm / mmu_explore / sdtest** | Analog/digital RTC clock with temperature sparkline, 3D polyhedra demo, expansion diagnostics, `68030` disassembler, PMMU explorer, and SD FAT32 test tool | See project folders in `software/` |

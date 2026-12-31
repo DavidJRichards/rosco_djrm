@@ -1,6 +1,6 @@
 # xtui — Zero-Allocation TUI File Commander & ROM Service Library (`XTUI.BIN` / `XTUI_R.BIN`)
 
-`xtui` is a zero-heap-allocation dual-pane file commander, previewer, editor host, monitor shell, Kermit remote host client, and resident Flash ROM service library (`"XAPI"` v1.0 at `0x00E70008`) for the **rosco_m68k Classic v2 / Pro** (`68030` + Xosera `XANSI` + Kemojo IKBD + `libsdfat`).
+`xtui` is a zero-heap-allocation dual-pane file commander, previewer, editor host, monitor shell, Serial/TCP Kermit remote host client, and resident Flash ROM service library (`"XAPI"` v1.0 at `0x00E70008`) for the **rosco_m68k Classic v2 / Pro** (`68030` + Xosera `XANSI` + Kemojo IKBD + `libsdfat` + W5500 Ethernet).
 
 It builds both as a standard RAM executable (**`XTUI.BIN`** at `0x00002000`) and as a resident Flash ROM image (**`XTUI_R.BIN`** at `0x00E70000`, `256 KB` slot).
 
@@ -9,17 +9,17 @@ It builds both as a standard RAM executable (**`XTUI.BIN`** at `0x00002000`) and
 ## 1. Key Features
 
 * **Adaptive Xosera Display Modes:** Auto-detects `80×30`, `106×30`, `80×60`, and `106×60` (`8×16` and `8×8` fonts) with dynamically uploaded CP437 single/double box-drawing glyphs, scrollbar characters, and tail-preserving box headers (`HOST:...<tail>`).
-* **Dual-Pane Commander & Live Preview:**
-  * **Left Pane:** Local SD card directory browser (`/` and subdirectories).
-  * **Right Pane:** Switches dynamically between **Dual-Directory (`DIR`)**, **Text / Markdown Preview (`TXT` / `MD`)**, **FORTH Screen-Numbered Preview (`SCR`)**, **Hex Dump (`HEX`)**, **File Metadata (`INF`)**, and **Kermit Remote Host (`RMT`)**.
+* **Multi-Partition Dual-Pane Commander (`0:`–`3:`):**
+  * **Left & Right SD Panes:** Independent MBR FAT16/FAT32 partition selection (`0:`–`3:` via keys `1`–`4`) with direct cross-partition `[C]opy` and `[M]ove` (`0x00100000` staging buffer).
+  * **Right Pane Modes:** Switches dynamically between **Dual-Directory (`DIR`)**, **Text / Markdown Preview (`TXT` / `MD`)**, **FORTH Screen-Numbered Preview (`SCR`)**, **Hex Dump (`HEX`)**, **File Metadata (`INF`)**, and **Kermit Remote Host (`RMT`)**.
 * **Shared Editors (`software/common/edit/`):**
   * **General Text Editor (`xedit_core`):** Full-screen ANSI/Xosera editor supporting `LF` (Unix), `CRLF` (DOS), and `CR` (Mac/Atari) line endings with horizontal scrolling (`XEDIT.BIN` standalone or `[E]dit` in `xtui`).
   * **FORTH `16 × 64` Screen Editor (`forth_scr_edit`):** Edits padded `1,040`-byte/screen (`16 × 65`) `.SCR` files shared directly with `figforth` (`n EDIT`), with `PgUp`/`PgDn` screen stepping and `Ctrl+K` line clear.
 * **Xosera `.XRA` Raw Image Viewer (`software/common/view/`):** Displays `320×240` and `424×240` 8-bpp (`256`-color) `.XRA` images full-screen and restores the exact previous Xosera text/ANSI console geometry on keypress.
-* **Bidirectional E-Kermit & Live Kermit Remote Host (`[G]` / `[S]` / `[O]` / `[P]`):**
-  * Direct file receive (`[G]et`) and transmit (`[S]end`) over DUART Channel A (`115200 8N1`).
-  * **Kermit Remote Host (`[O]nl`):** Connects as a Kermit client to C-Kermit `server` on macOS/Linux, showing the host's live canonical path (`HOST:...<tail>`) and directory listing (`[subdir]`, `..`, filenames, and sizes) for directory navigation (`Enter`), remote text preview (`[V]iew`), bidirectional transfers (`Enter` / `[C]opy`), remote file deletion (`[D]el`), and host printer spooling (`[P]rt` -> `lpr` for both remote files and local SD files).
-* **Embedded `68030` Monitor Shell (`[!]Sh`):** Launches the shared `mon_cmd` hardware/symbolic monitor (`dis`, `asm`, `rb/rw/rl`, `wb/ww/wl`, `db/dw/dl`, `i2cscan`, `rtc`, `temp`, `bootcfg`, `run`, etc.) and returns cleanly to `xtui`.
+* **Serial & W5500 TCP Kermit Remote Host (`[G]` / `[S]` / `[O]` / `[P]`):**
+  * **Dual Transport (`[O]nl`):** Connects to C-Kermit `server` over **DUART Channel A Serial (`115200 8N1`)** or **W5500 SPI Ethernet TCP (`192.168.178.226` -> `host_ip:1649`)**, leaving the serial console completely free during network sessions.
+  * **Live Host Commander (`RMT`):** Displays the host's canonical path (`HOST:...<tail>`) and directory listing (`[subdir]`, `..`, filenames, and sizes) for directory navigation (`Enter`), remote text preview (`[V]iew`), bidirectional transfers (`Enter` / `[C]opy`), remote file deletion (`[D]el`), and host printer spooling (`[P]rt` -> `lpr` for both remote files and local SD files).
+* **Embedded `68030` Monitor Shell (`[!]Sh`):** Launches the shared `mon_cmd` hardware/symbolic monitor (`part`, `dis`, `asm`, `rb/rw/rl`, `wb/ww/wl`, `db/dw/dl`, `i2cscan`, `rtc`, `temp`, `bootcfg`, `run`, etc.) and returns cleanly to `xtui`.
 * **Resident ROM Service API (`0x00E70008`, `"XAPI"` v1.0):** Exports 17 TUI, editor, viewer, Kermit, and monitor functions so small RAM executables (`XKERMIT.BIN`, `KCLI.BIN`, `XEDIT.BIN`, `XVIEW.BIN`, `FIGFORTH.BIN`) can execute shared UI and I/O routines directly out of Flash ROM.
 
 ---
@@ -30,40 +30,50 @@ It builds both as a standard RAM executable (**`XTUI.BIN`** at `0x00002000`) and
 | :--- | :--- |
 | **Up / Down / PgUp / PgDn / Home / End** | Navigate file lists or scroll previews (left/right arrows scroll horizontally in wide `TXT`/`MD` previews) |
 | **Tab** or **Mouse Click** | Switch active focus between Left Pane and Right Pane |
+| **`1` – `4`** | Select MBR FAT partition **`0:` – `3:`** on the active local SD pane |
 | **Enter** | Open directory (`..` or `[subdir]`), run `.BIN` executable, view `.XRA` full-screen, preview text/`.MD`/`.SCR`, or download remote file in `RMT` mode |
-| **`C`** | **Copy** selected file between Left and Right panes (or pull/push between Remote Host and SD card in `RMT` mode) |
-| **`M`** | **Move** selected file between Left and Right SD directories |
+| **`X`** | Run selected `.BIN` executable with optional command-line arguments (`rosco_args` at `0x000F0000`) |
+| **`C`** | **Copy** selected file between Left and Right panes (across folders, SD partitions `0:`–`3:`, or Remote Host <-> SD card) |
+| **`M`** | **Move** selected file between Left and Right SD directories/partitions |
 | **`D`** | **Delete** selected file on SD card or on the Remote Host (`RMT` right pane, requires `'Y'` confirmation) |
 | **`R`** | **Rename** selected file on SD card |
 | **`K`** | **Create Directory** (`MkDir`) in active SD pane |
 | **`N`** | **New Empty File** in active SD pane |
 | **`E`** | **Edit** selected file in shared text editor (`xedit_core`) or `16 × 64` FORTH screen editor (`forth_scr_edit` for `.SCR`) |
 | **`G` / `S`** | **E-Kermit Get** (receive file into active SD folder) / **Send** (transmit selected SD file to host) |
-| **`O`** | **Online Kermit Remote Host**: connect right pane to C-Kermit `server` (`RMT`), or disconnect (`FINISH`) |
+| **`O`** | **Online Kermit Remote Host**: connect right pane to C-Kermit `server` over **Serial** (blank) or **W5500 TCP** (`ip:port`), or disconnect (`FINISH`) |
 | **`P`** | **Print** selected remote file (`lpr`)—or upload & spool selected local SD file when connected (`[O]nl`) |
 | **`V`** | Toggle right pane between **Dual-Directory (`DIR`)** / **Remote Host (`RMT`)** and **File Preview (`TXT`/`MD`/`SCR`)** |
 | **`H` / `I`** | Switch right pane to **Hex Dump (`HEX`)** or **File Info (`INF`)** |
-| **`X`** | Execute selected `.BIN` program (`0x00100000` staging buffer) and return to `xtui` on exit |
 | **`!`** | Open embedded **`xtui>`** `68030` monitor shell (`q` to return) |
 | **`Q` / `Esc`** | Exit `xtui` to `roscoOS` shell / warm boot |
 
 ---
 
-## 3. Using Kermit Remote Host Mode (`[O]nl`)
+## 3. Using Kermit Remote Host Mode (`[O]nl`) — Serial or TCP
 
-1. On your Mac or Linux host, start C-Kermit with remote server permissions enabled:
+### Option A: W5500 Ethernet TCP (`192.168.178.226` -> `host_ip:1649`)
+1. On your Mac or Linux host, start C-Kermit listening in raw TCP server mode on port `1649`:
+   ```bash
+   kermit -C "set host *:1649 /raw-socket, enable all, server"
+   ```
+2. On your `rosco_m68k` Pro inside `xtui`, press **`O`** (`Onl`), type **`192.168.178.x:1649`**, and press **`Enter`**.
+
+### Option B: DUART Channel A Serial (`115200 8N1`)
+1. On your Mac or Linux host, start C-Kermit in serial server mode:
    ```bash
    kermit -l /dev/tty.usbserial-2130 -b 115200 -C "set carrier-watch off, enable all, server"
    ```
-2. On your `rosco_m68k` Pro inside `xtui`, press **`O`** (`Onl`) and confirm with **`Y`**.
-3. Your host's canonical path (`HOST:...<tail>`) and directory listing appear in the right-hand pane (`RMT`):
-   * Press **`Enter`** on `[subdir]` or `..` to change directory on the host.
-   * Press **`V`** on a remote text/Markdown/FORTH file to preview it directly in `xtui` (`V` again returns to `RMT`).
-   * Press **`Enter`** or **`C`** on a remote file to download it into the left-hand SD directory.
-   * Press **`Tab`** to focus the left-hand SD pane and press **`C`** on a local SD file to upload it to the host's current folder.
-   * Press **`D`** on a remote file to delete it on the host (`REMOTE DELETE`).
-   * Press **`P`** on a remote file (or on a local SD file while connected) to spool it to the host's default printer (`lpr`).
-   * Press **`O`** when finished to send a Kermit `FINISH` packet and return C-Kermit on your host to its `C-Kermit>` prompt.
+2. On your `rosco_m68k` Pro inside `xtui`, press **`O`** (`Onl`) and press **`Enter`** on a blank prompt.
+
+### Remote Pane Actions (`RMT`)
+* **`Enter`** on `[subdir]` or `..` changes directory on the host and updates `HOST:...<tail>`.
+* **`V`** on a remote text/Markdown/FORTH file streams and previews it directly in `xtui` (`V` again returns to `RMT`).
+* **`Enter`** or **`C`** on a remote file downloads it into the left-hand SD directory/partition.
+* **`Tab`** -> **`C`** on a local SD file uploads it to the host's current folder.
+* **`D`** on a remote file deletes it on the host (`REMOTE DELETE`).
+* **`P`** on a remote file (or on a local SD file while connected) spools it to the host's default printer (`lpr`).
+* **`O`** sends a Kermit `FINISH` packet, closes any active TCP socket, and returns C-Kermit to its `C-Kermit>` prompt.
 
 ---
 
