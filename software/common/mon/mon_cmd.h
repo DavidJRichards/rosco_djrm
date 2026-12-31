@@ -8,7 +8,7 @@ typedef struct {
     uint32_t current_addr;
     uint32_t last_load_addr;
     uint32_t last_load_len;
-    bool     quit_requested;
+    bool quit_requested;
 } mon_state_t;
 
 void mon_init(mon_state_t *st);

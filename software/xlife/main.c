@@ -6,67 +6,41 @@
 #include <sdfat.h>
 #include "xclock_gfx.h"
 
-#define GRID_W   76
-#define GRID_H   46
-#define CELL_PX  4
-#define GRID_X0  8
-#define GRID_Y0  26
+#define GRID_W 76
+#define GRID_H 46
+#define CELL_PX 4
+#define GRID_X0 8
+#define GRID_Y0 26
 
-static uint8_t grid[GRID_H][GRID_W];      /* 0 = dead, 1..3 = alive age */
+static uint8_t grid[GRID_H][GRID_W]; /* 0 = dead, 1..3 = alive age */
 static uint8_t next_grid[GRID_H][GRID_W];
-static bool    sd_ready = false;
+static bool sd_ready = false;
 
 typedef struct {
     const char *name;
-    uint8_t     w;
-    uint8_t     h;
+    uint8_t w;
+    uint8_t h;
     const char *rows[16];
 } pattern_t;
 
 static const pattern_t patterns[] = {
-    { "GLIDER", 3, 3, {
-        ".O.",
-        "..O",
-        "OOO"
-    }},
-    { "LWSS", 5, 4, {
-        ".O..O",
-        "O....",
-        "O...O",
-        "OOOO."
-    }},
-    { "R-PENTOMINO", 3, 3, {
-        ".OO",
-        "OO.",
-        ".O."
-    }},
-    { "PULSAR", 13, 13, {
-        "..OOO...OOO..",
-        ".............",
-        "O....O.O....O",
-        "O....O.O....O",
-        "O....O.O....O",
-        "..OOO...OOO..",
-        ".............",
-        "..OOO...OOO..",
-        "O....O.O....O",
-        "O....O.O....O",
-        "O....O.O....O",
-        ".............",
-        "..OOO...OOO.."
-    }},
-    { "GOSPER GUN", 36, 9, {
-        "........................O...........",
-        "......................O.O...........",
-        "............OO......OO............OO",
-        "...........O...O....OO............OO",
-        "OO........O.....O...OO..............",
-        "OO........O...O.OO....O.O...........",
-        "..........O.....O.......O...........",
-        "...........O...O....................",
-        "............OO......................"
-    }}
-};
+    {"GLIDER", 3, 3, {".O.", "..O", "OOO"}},
+    {"LWSS", 5, 4, {".O..O", "O....", "O...O", "OOOO."}},
+    {"R-PENTOMINO", 3, 3, {".OO", "OO.", ".O."}},
+    {"PULSAR",
+     13,
+     13,
+     {"..OOO...OOO..", ".............", "O....O.O....O", "O....O.O....O", "O....O.O....O", "..OOO...OOO..",
+      ".............", "..OOO...OOO..", "O....O.O....O", "O....O.O....O", "O....O.O....O", ".............",
+      "..OOO...OOO.."}},
+    {"GOSPER GUN",
+     36,
+     9,
+     {"........................O...........", "......................O.O...........",
+      "............OO......OO............OO", "...........O...O....OO............OO",
+      "OO........O.....O...OO..............", "OO........O...O.OO....O.O...........",
+      "..........O.....O.......O...........", "...........O...O....................",
+      "............OO......................"}}};
 
 #define NUM_PATTERNS (sizeof(patterns) / sizeof(patterns[0]))
 
@@ -109,7 +83,7 @@ static bool save_pattern_sd(void) {
         for (int x = 0; x < GRID_W; x++) {
             line[x] = grid[y][x] ? 'O' : '.';
         }
-        line[GRID_W]     = '\n';
+        line[GRID_W] = '\n';
         line[GRID_W + 1] = '\0';
         fl_fwrite(line, 1, GRID_W + 1, f);
     }
@@ -146,14 +120,13 @@ static uint16_t step_generation(void) {
         const uint8_t *row_m = grid[(y == 0) ? (GRID_H - 1) : (y - 1)];
         const uint8_t *row_0 = grid[y];
         const uint8_t *row_p = grid[(y == GRID_H - 1) ? 0 : (y + 1)];
-        uint8_t       *dst   = next_grid[y];
+        uint8_t *dst = next_grid[y];
 
         for (int x = 0; x < GRID_W; x++) {
             int xm = (x == 0) ? (GRID_W - 1) : (x - 1);
             int xp = (x == GRID_W - 1) ? 0 : (x + 1);
 
-            uint8_t n = (row_m[xm] != 0) + (row_m[x] != 0) + (row_m[xp] != 0) +
-                        (row_0[xm] != 0) +                   (row_0[xp] != 0) +
+            uint8_t n = (row_m[xm] != 0) + (row_m[x] != 0) + (row_m[xp] != 0) + (row_0[xm] != 0) + (row_0[xp] != 0) +
                         (row_p[xm] != 0) + (row_p[x] != 0) + (row_p[xp] != 0);
 
             uint8_t cur = row_0[x];
@@ -182,10 +155,7 @@ static void draw_cell(int x, int y, bool has_cursor) {
     int px = GRID_X0 + x * CELL_PX;
     int py = GRID_Y0 + y * CELL_PX;
     uint8_t v = grid[y][x];
-    uint8_t col = (v == 0) ? COL_BLACK
-                : (v == 1) ? COL_GREEN
-                : (v == 2) ? COL_CYAN
-                           : COL_YELLOW;
+    uint8_t col = (v == 0) ? COL_BLACK : (v == 1) ? COL_GREEN : (v == 2) ? COL_CYAN : COL_YELLOW;
 
     if (has_cursor) {
         gfx_draw_rect(px - 1, py - 1, CELL_PX + 1, CELL_PX + 1, COL_RED);
@@ -197,12 +167,12 @@ static void draw_cell(int x, int y, bool has_cursor) {
 }
 
 static uint8_t drawn_grid[GRID_H][GRID_W];
-static int     prev_cur_x   = -1;
-static int     prev_cur_y   = -1;
-static bool    prev_running = false;
+static int prev_cur_x = -1;
+static int prev_cur_y = -1;
+static bool prev_running = false;
 
-static void render_all(uint32_t gen, uint16_t pop, bool running, uint8_t pat_idx,
-                       int cur_x, int cur_y, const char *msg, bool force_full) {
+static void render_all(uint32_t gen, uint16_t pop, bool running, uint8_t pat_idx, int cur_x, int cur_y, const char *msg,
+                       bool force_full) {
     if (force_full) {
         memset(drawn_grid, 0xFF, sizeof(drawn_grid));
         prev_cur_x = -1;
@@ -213,18 +183,16 @@ static void render_all(uint32_t gen, uint16_t pop, bool running, uint8_t pat_idx
     if (force_full || msg != NULL || running != prev_running) {
         gfx_fill_rect(6, 6, 308, 16, COL_BLACK);
         char hdr[56];
-        snprintf(hdr, sizeof(hdr), "GEN:%lu POP:%u %s [%s]",
-                 (unsigned long)gen, (unsigned)pop,
-                 running ? "RUN" : "EDIT",
-                 msg ? msg : patterns[pat_idx].name);
+        snprintf(hdr, sizeof(hdr), "GEN:%lu POP:%u %s [%s]", (unsigned long)gen, (unsigned)pop,
+                 running ? "RUN" : "EDIT", msg ? msg : patterns[pat_idx].name);
         gfx_draw_str_5x7(10, 10, hdr, running ? COL_GREEN : COL_YELLOW, 0xFF, 1);
         if (!force_full) gfx_present_rect(6, 6, 308, 16);
     } else {
-	    gfx_fill_rect(10, 10, 96, 8, COL_BLACK);
-	    char cnt[28];
-	    snprintf(cnt, sizeof(cnt), "GEN:%lu POP:%u", (unsigned long)gen, (unsigned)pop);
-	    gfx_draw_str_5x7(10, 10, cnt, COL_GREEN, 0xFF, 1);
-	    gfx_present_rect(10, 10, 96, 8);
+        gfx_fill_rect(10, 10, 96, 8, COL_BLACK);
+        char cnt[28];
+        snprintf(cnt, sizeof(cnt), "GEN:%lu POP:%u", (unsigned long)gen, (unsigned)pop);
+        gfx_draw_str_5x7(10, 10, cnt, COL_GREEN, 0xFF, 1);
+        gfx_present_rect(10, 10, 96, 8);
     }
 
     int band_y0 = -1, band_y1 = -1, band_x0 = GRID_W, band_x1 = -1;
@@ -232,9 +200,9 @@ static void render_all(uint32_t gen, uint16_t pop, bool running, uint8_t pat_idx
     for (int y = 0; y < GRID_H; y++) {
         int row_x0 = GRID_W, row_x1 = -1;
         for (int x = 0; x < GRID_W; x++) {
-            bool is_cur  = (!running && x == cur_x && y == cur_y);
+            bool is_cur = (!running && x == cur_x && y == cur_y);
             bool was_cur = (!prev_running && x == prev_cur_x && y == prev_cur_y);
-            uint8_t v    = grid[y][x];
+            uint8_t v = grid[y][x];
 
             if (force_full || v != drawn_grid[y][x] || is_cur || was_cur) {
                 if (was_cur && !is_cur) {
@@ -261,7 +229,9 @@ static void render_all(uint32_t gen, uint16_t pop, bool running, uint8_t pat_idx
                 int bw = (band_x1 - band_x0 + 1) * CELL_PX + 2;
                 int bh = (band_y1 - band_y0 + 1) * CELL_PX + 2;
                 gfx_present_rect(bx, by, bw, bh);
-                band_y0 = -1; band_x0 = GRID_W; band_x1 = -1;
+                band_y0 = -1;
+                band_x0 = GRID_W;
+                band_x1 = -1;
             }
         }
     }
@@ -273,8 +243,8 @@ static void render_all(uint32_t gen, uint16_t pop, bool running, uint8_t pat_idx
         gfx_present_rect(bx, by, bw, bh);
     }
 
-    prev_cur_x   = cur_x;
-    prev_cur_y   = cur_y;
+    prev_cur_x = cur_x;
+    prev_cur_y = cur_y;
     prev_running = running;
 
     if (force_full) {
@@ -304,11 +274,11 @@ void kmain(void) {
     gfx_draw_str_5x7(10, 226, "[P] PAT [N] STEP [R] RAND [C] CLR [W/L] SD [Q]", COL_SILVER, 0xFF, 1);
 
     memset(grid, 0, sizeof(grid));
-    uint8_t  pat_idx = 4; /* Start with Gosper Glider Gun */
-    int      cur_x   = 22;
-    int      cur_y   = 12;
-    uint32_t gen     = 0;
-    bool     running = true;
+    uint8_t pat_idx = 4; /* Start with Gosper Glider Gun */
+    int cur_x = 22;
+    int cur_y = 12;
+    uint32_t gen = 0;
+    bool running = true;
 
     stamp_pattern(pat_idx, cur_x, cur_y);
     uint16_t pop = count_pop();
@@ -326,7 +296,8 @@ void kmain(void) {
             } else if (ch == 'w' || ch == 'W') {
                 if (running) {
                     bool ok = save_pattern_sd();
-                    render_all(gen, pop, running, pat_idx, cur_x, cur_y, ok ? "SAVED /XLIFE.PAT" : "SD SAVE ERR", false);
+                    render_all(gen, pop, running, pat_idx, cur_x, cur_y, ok ? "SAVED /XLIFE.PAT" : "SD SAVE ERR",
+                               false);
                 } else {
                     cur_y = (cur_y > 0) ? (cur_y - 1) : (GRID_H - 1);
                     render_all(gen, pop, running, pat_idx, cur_x, cur_y, NULL, false);
@@ -334,7 +305,8 @@ void kmain(void) {
             } else if (ch == 's' || ch == 'S') {
                 if (running) {
                     bool ok = save_pattern_sd();
-                    render_all(gen, pop, running, pat_idx, cur_x, cur_y, ok ? "SAVED /XLIFE.PAT" : "SD SAVE ERR", false);
+                    render_all(gen, pop, running, pat_idx, cur_x, cur_y, ok ? "SAVED /XLIFE.PAT" : "SD SAVE ERR",
+                               false);
                 } else {
                     cur_y = (cur_y + 1) % GRID_H;
                     render_all(gen, pop, running, pat_idx, cur_x, cur_y, NULL, false);

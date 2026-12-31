@@ -35,17 +35,13 @@ void xlog_init(bool *ee_logging_out, uint16_t *ee_count_out, uint16_t *period_ou
     }
 
     if (ee_logging_out) *ee_logging_out = false;
-    if (ee_count_out)   *ee_count_out   = cnt;
-    if (period_out)     *period_out     = per;
+    if (ee_count_out) *ee_count_out = cnt;
+    if (period_out) *period_out = per;
 }
 
-void xlog_record_sample(const ds1307_time_t *t, int16_t temp_tenths, uint8_t trig,
-                        bool ee_logging, uint16_t *ee_count) {
-    rlog_record_t rec = {
-        t->year, t->month, t->day,
-        t->hours, t->minutes, t->seconds,
-        temp_tenths, rpar_read_a(), trig
-    };
+void xlog_record_sample(const ds1307_time_t *t, int16_t temp_tenths, uint8_t trig, bool ee_logging,
+                        uint16_t *ee_count) {
+    rlog_record_t rec = {t->year, t->month, t->day, t->hours, t->minutes, t->seconds, temp_tenths, rpar_read_a(), trig};
     hist_push(&rec);
 
     if (ee_logging && ee_count && *ee_count < RLOG_MAX_RECS) {
@@ -138,8 +134,7 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
     gfx_draw_rect(6, 6, 308, 228, COL_CYAN);
 
     char hdr[48];
-    snprintf(hdr, sizeof(hdr), "TEMP LOG (%u)  PER:%us  EE:%s(%u/%u)",
-             (unsigned)hist_len, (unsigned)period_s,
+    snprintf(hdr, sizeof(hdr), "TEMP LOG (%u)  PER:%us  EE:%s(%u/%u)", (unsigned)hist_len, (unsigned)period_s,
              ee_logging ? "ON" : "OFF", (unsigned)ee_count, (unsigned)RLOG_MAX_RECS);
     gfx_draw_str_5x7(12, 12, hdr, COL_YELLOW, 0xFF, 1);
 
@@ -154,7 +149,7 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
 
     if (hist_len > 0) {
         int px0 = gx + 34, pw = gw - 38;
-        int py0 = gy + 8,  ph = gh - 22;
+        int py0 = gy + 8, ph = gh - 22;
 
         /* Keep 60-sample graph window anchored to newest until list scrolls past middle */
         int end_i = (int)hist_len - 1;
@@ -162,9 +157,9 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
             end_i = list_bot_idx + 59;
             if (end_i >= (int)hist_len) end_i = (int)hist_len - 1;
         }
-        uint16_t end_idx   = (uint16_t)end_i;
-        uint16_t avail     = (uint16_t)(end_idx + 1);
-        uint16_t n         = (avail > 60) ? 60 : avail;
+        uint16_t end_idx = (uint16_t)end_i;
+        uint16_t avail = (uint16_t)(end_idx + 1);
+        uint16_t n = (avail > 60) ? 60 : avail;
         uint16_t start_idx = (uint16_t)(end_idx + 1 - n);
 
         int16_t min_t = 0, max_t = 0;
@@ -192,8 +187,7 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
         int prev_x = -1, prev_y = -1;
         for (uint16_t i = 0; i < n; i++) {
             int rec_idx = (int)(start_idx + i);
-            int px = (n == 1) ? (px0 + pw / 2)
-                              : (px0 + (int)((uint32_t)i * (uint32_t)(pw - 1) / (uint32_t)(n - 1)));
+            int px = (n == 1) ? (px0 + pw / 2) : (px0 + (int)((uint32_t)i * (uint32_t)(pw - 1) / (uint32_t)(n - 1)));
             int val = (int)(hist[rec_idx].temp_tenths - min_t);
             int py = py0 + ph - 1 - (val * (ph - 1)) / span;
 
@@ -214,13 +208,12 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
 
         /* X-axis start (left) and end (right) HH:MM timestamps */
         char t_start[8], t_end[8];
-        snprintf(t_start, sizeof(t_start), "%02u:%02u",
-                 (unsigned)hist[start_idx].hours, (unsigned)hist[start_idx].minutes);
-        snprintf(t_end, sizeof(t_end), "%02u:%02u",
-                 (unsigned)hist[end_idx].hours, (unsigned)hist[end_idx].minutes);
+        snprintf(t_start, sizeof(t_start), "%02u:%02u", (unsigned)hist[start_idx].hours,
+                 (unsigned)hist[start_idx].minutes);
+        snprintf(t_end, sizeof(t_end), "%02u:%02u", (unsigned)hist[end_idx].hours, (unsigned)hist[end_idx].minutes);
         gfx_draw_str_5x7(px0, gy + gh - 10, t_start, COL_SILVER, 0xFF, 1);
-        gfx_draw_str_5x7(px0 + pw - 30, gy + gh - 10, t_end,
-                         (end_idx == hist_len - 1) ? COL_GREEN : COL_SILVER, 0xFF, 1);
+        gfx_draw_str_5x7(px0 + pw - 30, gy + gh - 10, t_end, (end_idx == hist_len - 1) ? COL_GREEN : COL_SILVER, 0xFF,
+                         1);
     } else {
         gfx_draw_str_5x7(gx + 30, gy + 76, "NO DATA YET", COL_GRAY, 0xFF, 1);
     }
@@ -236,8 +229,7 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
         int top_num = scroll_offset + 1;
         int bot_num = scroll_offset + 12;
         if (bot_num > (int)hist_len) bot_num = (int)hist_len;
-        snprintf(list_hdr, sizeof(list_hdr), "ROWS %d-%d/%u",
-                 top_num, bot_num, (unsigned)hist_len);
+        snprintf(list_hdr, sizeof(list_hdr), "ROWS %d-%d/%u", top_num, bot_num, (unsigned)hist_len);
     }
     gfx_draw_str_5x7(lx + 6, ly + 5, list_hdr, COL_CYAN, 0xFF, 1);
     gfx_line(lx + 2, ly + 15, lx + lw - 3, ly + 15, COL_TEAL);
@@ -249,8 +241,8 @@ void xlog_draw_full_screen(bool ee_logging, uint16_t ee_count, uint16_t period_s
             const rlog_record_t *rec = &hist[idx];
             char tstr[10], row_buf[22];
             format_short_temp(tstr, sizeof(tstr), rec->temp_tenths);
-            snprintf(row_buf, sizeof(row_buf), "%02u:%02u:%02u %sC",
-                     (unsigned)rec->hours, (unsigned)rec->minutes, (unsigned)rec->seconds, tstr);
+            snprintf(row_buf, sizeof(row_buf), "%02u:%02u:%02u %sC", (unsigned)rec->hours, (unsigned)rec->minutes,
+                     (unsigned)rec->seconds, tstr);
             uint8_t row_col = (idx == (int)hist_len - 1) ? COL_GREEN : COL_WHITE;
             gfx_draw_str_5x7(lx + 5, ly + 20 + r * 11, row_buf, row_col, 0xFF, 1);
         }

@@ -9,14 +9,14 @@
 #include "disasm.h"
 #include "symbols.h"
 
-#define MAX_BREAKPOINTS   8
-#define BP_TRAP_OPCODE     0x4E4CU        /* TRAP #12 (leaves firmware TRAP #13/#14/#15 untouched!) */
-#define BP_TRAP_VEC_ADDR   0x000000B0UL   /* Vector 44 = 32 + 12 */
+#define MAX_BREAKPOINTS 8
+#define BP_TRAP_OPCODE 0x4E4CU        /* TRAP #12 (leaves firmware TRAP #13/#14/#15 untouched!) */
+#define BP_TRAP_VEC_ADDR 0x000000B0UL /* Vector 44 = 32 + 12 */
 
 typedef struct {
     uint32_t addr;
     uint16_t orig_opcode;
-    bool     active;
+    bool active;
 } breakpoint_t;
 
 static breakpoint_t bp_table[MAX_BREAKPOINTS];
@@ -67,20 +67,17 @@ static void print_sr_flags(uint16_t sr) {
 static void print_all_regs(void) {
     if (!g_regs.valid) {
         /* Capture live snapshot if no breakpoint has fired yet */
-        __asm__ volatile (
-            "movem.l %%d0-%%d7/%%a0-%%a7, %0\n\t"
-            "move.w  %%sr, %1\n\t"
-            "movec   %%cacr, %%d0\n\t"
-            "move.l  %%d0, %2\n\t"
-            "movec   %%vbr, %%d0\n\t"
-            "move.l  %%d0, %3\n\t"
-            "movec   %%usp, %%a0\n\t"
-            "move.l  %%a0, %4\n\t"
-            : "=m"(g_regs.d[0]), "=m"(g_regs.sr), "=m"(g_regs.cacr),
-              "=m"(g_regs.vbr), "=m"(g_regs.usp)
-            :
-            : "d0", "a0", "memory"
-        );
+        __asm__ volatile("movem.l %%d0-%%d7/%%a0-%%a7, %0\n\t"
+                         "move.w  %%sr, %1\n\t"
+                         "movec   %%cacr, %%d0\n\t"
+                         "move.l  %%d0, %2\n\t"
+                         "movec   %%vbr, %%d0\n\t"
+                         "move.l  %%d0, %3\n\t"
+                         "movec   %%usp, %%a0\n\t"
+                         "move.l  %%a0, %4\n\t"
+                         : "=m"(g_regs.d[0]), "=m"(g_regs.sr), "=m"(g_regs.cacr), "=m"(g_regs.vbr), "=m"(g_regs.usp)
+                         :
+                         : "d0", "a0", "memory");
     }
 
     for (int i = 0; i < 4; i++) {
@@ -97,19 +94,24 @@ static void print_all_regs(void) {
         e68Println("");
     }
 
-    e68Print("  PC: "); print_hex32(g_regs.pc);
-    e68Print("  USP: "); print_hex32(g_regs.usp);
-    e68Print("  SR: "); print_hex16(g_regs.sr);
+    e68Print("  PC: ");
+    print_hex32(g_regs.pc);
+    e68Print("  USP: ");
+    print_hex32(g_regs.usp);
+    e68Print("  SR: ");
+    print_hex16(g_regs.sr);
     print_sr_flags(g_regs.sr);
     e68Println("");
 
-    e68Print("  CACR: "); print_hex32(g_regs.cacr);
-    e68Print("  VBR: "); print_hex32(g_regs.vbr);
+    e68Print("  CACR: ");
+    print_hex32(g_regs.cacr);
+    e68Print("  VBR: ");
+    print_hex32(g_regs.vbr);
     e68Println("");
 }
 
 /* Called from naked TRAP #12 assembly stub after saving D0-D7/A0-A7 */
-#define TRACE_VEC_ADDR    0x00000024UL  /* Vector 9: 68030 Hardware Trace Exception */
+#define TRACE_VEC_ADDR 0x00000024UL /* Vector 9: 68030 Hardware Trace Exception */
 
 static bool step_mode = false;
 
@@ -121,8 +123,8 @@ static void debug_interactive_prompt(void) {
 
     while (true) {
         e68Print("bp> ");
-//        e68ReadlnStr(line);
-	mon_readline(line, sizeof(line));
+        //        e68ReadlnStr(line);
+        mon_readline(line, sizeof(line));
         char *p = skip_spaces(line);
         if (*p == '\0') continue;
 
@@ -132,7 +134,7 @@ static void debug_interactive_prompt(void) {
             return;
         }
         if (strcmp(p, "s") == 0 || strcmp(p, "step") == 0) {
-            g_regs.sr |= 0x8000U;            /* Set 68030 hardware Trace bit T0 */
+            g_regs.sr |= 0x8000U; /* Set 68030 hardware Trace bit T0 */
             step_mode = true;
             return;
         }
@@ -171,11 +173,15 @@ static void debug_interactive_prompt(void) {
             char *a = p + 2;
             if (parse_hex(&a, &addr)) parse_hex(&a, &len);
             for (uint32_t off = 0; off < len; off += 16) {
-                e68Print("0x"); print_hex32(addr + off); e68Print(": ");
+                e68Print("0x");
+                print_hex32(addr + off);
+                e68Print(": ");
                 for (uint32_t b = 0; b < 16 && (off + b) < len; b++) {
                     uint8_t val = 0;
-                    if (safe_read8(addr + off + b, &val)) print_hex8(val);
-                    else e68Print("??");
+                    if (safe_read8(addr + off + b, &val))
+                        print_hex8(val);
+                    else
+                        e68Print("??");
                     print_char(' ');
                 }
                 e68Println("");
@@ -193,8 +199,8 @@ static void disasm_current_pc(uint32_t pc) {
     for (int i = 0; i < 8; i++) {
         arg_buf[i] = hex[(pc >> ((7 - i) * 4)) & 0x0FU];
     }
-    arg_buf[8]  = ' ';
-    arg_buf[9]  = '1';
+    arg_buf[8] = ' ';
+    arg_buf[9] = '1';
     arg_buf[10] = '\0';
 
     uint32_t tmp_pc = pc;
@@ -205,20 +211,17 @@ void on_trap12_hit(void) {
     /* 68030 Format $0 stack frame on SSP: [0]=SR (16), [2]=PC (32), [6]=Fmt/Vec (16) */
     uint8_t *sp = (uint8_t *)(uintptr_t)g_regs.a[7];
     g_regs.sr = (uint16_t)(((uint16_t)sp[0] << 8) | sp[1]);
-    uint32_t exc_pc = ((uint32_t)sp[2] << 24) | ((uint32_t)sp[3] << 16) |
-                      ((uint32_t)sp[4] << 8)  |  (uint32_t)sp[5];
+    uint32_t exc_pc = ((uint32_t)sp[2] << 24) | ((uint32_t)sp[3] << 16) | ((uint32_t)sp[4] << 8) | (uint32_t)sp[5];
     uint16_t fmt_vec = (uint16_t)(((uint16_t)sp[6] << 8) | sp[7]);
     uint16_t vec_offset = fmt_vec & 0x0FFFU;
 
     g_regs.a[7] += 8UL; /* Unwind 8-byte 68030 Format $0 exception frame */
     g_regs.valid = 1;
 
-    __asm__ volatile (
-        "movec %%cacr, %0\n\t"
-        "movec %%vbr,  %1\n\t"
-        "movec %%usp,  %2\n\t"
-        : "=d"(g_regs.cacr), "=d"(g_regs.vbr), "=a"(g_regs.usp)
-    );
+    __asm__ volatile("movec %%cacr, %0\n\t"
+                     "movec %%vbr,  %1\n\t"
+                     "movec %%usp,  %2\n\t"
+                     : "=d"(g_regs.cacr), "=d"(g_regs.vbr), "=a"(g_regs.usp));
 
     if (vec_offset == TRACE_VEC_ADDR) {
         /* 68030 Hardware Trace single-step exception */
@@ -227,7 +230,7 @@ void on_trap12_hit(void) {
         print_hex32(g_regs.pc);
         e68Println(" ***");
         print_all_regs();
-	disasm_current_pc(g_regs.pc);
+        disasm_current_pc(g_regs.pc);
         debug_interactive_prompt();
         return;
     }
@@ -257,35 +260,32 @@ void on_trap12_hit(void) {
 
 extern void trap12_isr(void);
 
-__asm__ (
-    ".text\n\t"
-    ".align 2\n\t"
-    "trap12_isr:\n\t"
-    "movem.l %d0-%d7/%a0-%a7, g_regs\n\t"
-    "jsr     on_trap12_hit\n\t"
-    "movea.l g_regs+60, %sp\n\t"
-    "clr.w   -(%sp)\n\t"
-    "move.l  g_regs+68, -(%sp)\n\t"
-    "move.w  g_regs+80, -(%sp)\n\t"
-    "movem.l g_regs, %d0-%d7/%a0-%a6\n\t"
-    "rte\n\t"
-);
+__asm__(".text\n\t"
+        ".align 2\n\t"
+        "trap12_isr:\n\t"
+        "movem.l %d0-%d7/%a0-%a7, g_regs\n\t"
+        "jsr     on_trap12_hit\n\t"
+        "movea.l g_regs+60, %sp\n\t"
+        "clr.w   -(%sp)\n\t"
+        "move.l  g_regs+68, -(%sp)\n\t"
+        "move.w  g_regs+80, -(%sp)\n\t"
+        "movem.l g_regs, %d0-%d7/%a0-%a6\n\t"
+        "rte\n\t");
 
 void debug_init(void) {
     memset(bp_table, 0, sizeof(bp_table));
     memset(&g_regs, 0, sizeof(g_regs));
 
     uint32_t vbr = 0;
-    __asm__ volatile ("movec %%vbr, %0" : "=d"(vbr));
+    __asm__ volatile("movec %%vbr, %0" : "=d"(vbr));
 
     /* Hook both Vector 44 (TRAP #12) and Vector 9 (68030 Hardware Trace Single-Step) */
     volatile uint32_t *vec_trap12 = (volatile uint32_t *)(uintptr_t)(vbr + BP_TRAP_VEC_ADDR);
-    volatile uint32_t *vec_trace  = (volatile uint32_t *)(uintptr_t)(vbr + TRACE_VEC_ADDR);
+    volatile uint32_t *vec_trace = (volatile uint32_t *)(uintptr_t)(vbr + TRACE_VEC_ADDR);
     saved_trap12_vec = *vec_trap12;
     *vec_trap12 = (uint32_t)(uintptr_t)trap12_isr;
-    *vec_trace  = (uint32_t)(uintptr_t)trap12_isr;
+    *vec_trace = (uint32_t)(uintptr_t)trap12_isr;
 }
-
 
 void cmd_regs(char *args) {
     char *p = skip_spaces(args);
@@ -319,17 +319,17 @@ void cmd_regs(char *args) {
         g_regs.a[7] = val;
     } else if (strcmp(reg_name, "usp") == 0) {
         g_regs.usp = val;
-        __asm__ volatile ("movea.l %0, %%a0\n\tmovec %%a0, %%usp" : : "d"(val) : "a0");
+        __asm__ volatile("movea.l %0, %%a0\n\tmovec %%a0, %%usp" : : "d"(val) : "a0");
     } else if (strcmp(reg_name, "pc") == 0) {
         g_regs.pc = val;
     } else if (strcmp(reg_name, "sr") == 0) {
         g_regs.sr = (uint16_t)val;
     } else if (strcmp(reg_name, "cacr") == 0) {
         g_regs.cacr = val;
-        __asm__ volatile ("movec %0, %%cacr" : : "d"(val));
+        __asm__ volatile("movec %0, %%cacr" : : "d"(val));
     } else if (strcmp(reg_name, "vbr") == 0) {
         g_regs.vbr = val;
-        __asm__ volatile ("movec %0, %%vbr" : : "d"(val));
+        __asm__ volatile("movec %0, %%vbr" : : "d"(val));
     } else {
         e68Println("Unknown register.");
         return;
@@ -350,9 +350,12 @@ void cmd_bp(char *args) {
         bool any = false;
         for (int i = 0; i < MAX_BREAKPOINTS; i++) {
             if (bp_table[i].active) {
-                e68Print("  #"); print_char('0' + (char)i);
-                e68Print(": 0x"); print_hex32(bp_table[i].addr);
-                e68Print(" (orig 0x"); print_hex16(bp_table[i].orig_opcode);
+                e68Print("  #");
+                print_char('0' + (char)i);
+                e68Print(": 0x");
+                print_hex32(bp_table[i].addr);
+                e68Print(" (orig 0x");
+                print_hex16(bp_table[i].orig_opcode);
                 e68Println(")");
                 any = true;
             }
@@ -389,9 +392,12 @@ void cmd_bp(char *args) {
             bp_table[i].orig_opcode = orig;
             bp_table[i].active = true;
             flush_caches();
-            e68Print("Breakpoint #"); print_char('0' + (char)i);
-            e68Print(" set at 0x"); print_hex32(addr);
-            e68Print(" (saved 0x"); print_hex16(orig);
+            e68Print("Breakpoint #");
+            print_char('0' + (char)i);
+            e68Print(" set at 0x");
+            print_hex32(addr);
+            e68Print(" (saved 0x");
+            print_hex16(orig);
             e68Println(")");
             return;
         }

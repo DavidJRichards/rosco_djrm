@@ -36,10 +36,10 @@ bool w5500_net_init(const w5500_net_cfg_t *cfg) {
     mcBusywait(50000);
 
     if (cfg) {
-        w5500_write_bytes(SHAR, COMMON_R, cfg->mac,  6);
-        w5500_write_bytes(GAR,  COMMON_R, cfg->gw,   4);
+        w5500_write_bytes(SHAR, COMMON_R, cfg->mac, 6);
+        w5500_write_bytes(GAR, COMMON_R, cfg->gw, 4);
         w5500_write_bytes(SUBR, COMMON_R, cfg->mask, 4);
-        w5500_write_bytes(SIPR, COMMON_R, cfg->ip,   4);
+        w5500_write_bytes(SIPR, COMMON_R, cfg->ip, 4);
     }
     return true;
 }

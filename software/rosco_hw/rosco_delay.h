@@ -13,7 +13,7 @@ static inline void rdelay_us(uint32_t us) {
     while (count > 0) {
         uint16_t chunk = (count > 60000UL) ? 60000U : (uint16_t)count;
         count -= chunk;
-        __asm__ volatile ("1: dbra %0, 1b\n\t" : "+d" (chunk) : : "cc", "memory");
+        __asm__ volatile("1: dbra %0, 1b\n\t" : "+d"(chunk) : : "cc", "memory");
     }
 }
 

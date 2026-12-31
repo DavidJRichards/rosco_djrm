@@ -3,13 +3,13 @@
 
 #define OW_WR_PTR ((volatile uint8_t *)0x00F00043)
 #define OW_RD_PTR ((volatile uint8_t *)0x00F0004F)
-#define I2C_IDLE  0x03
-#define OW_BIT    0x04
+#define I2C_IDLE 0x03
+#define OW_BIT 0x04
 #define OW_RD_BIT 0x02
 
-#define OW_LOW()     (*OW_WR_PTR = I2C_IDLE)
+#define OW_LOW() (*OW_WR_PTR = I2C_IDLE)
 #define OW_RELEASE() (*OW_WR_PTR = (I2C_IDLE | OW_BIT))
-#define OW_SAMPLE()  ((*OW_RD_PTR & OW_RD_BIT) != 0)
+#define OW_SAMPLE() ((*OW_RD_PTR & OW_RD_BIT) != 0)
 
 static void ow_delay_us(uint32_t us) {
     rdelay_us(us);
@@ -19,19 +19,19 @@ static uint32_t saved_ow_cacr = 0;
 
 static inline uint16_t ow_irq_save(void) {
     uint16_t sr;
-    __asm__ volatile ("move.w %%sr, %0\n\tori.w #0x0700, %%sr" : "=d"(sr) : : "cc");
+    __asm__ volatile("move.w %%sr, %0\n\tori.w #0x0700, %%sr" : "=d"(sr) : : "cc");
 #if defined(__mc68030__)
     uint32_t zero = 0;
-    __asm__ volatile ("movec %%cacr, %0\n\tmovec %1, %%cacr" : "=d"(saved_ow_cacr) : "d"(zero));
+    __asm__ volatile("movec %%cacr, %0\n\tmovec %1, %%cacr" : "=d"(saved_ow_cacr) : "d"(zero));
 #endif
     return sr;
 }
 
 static inline void ow_irq_restore(uint16_t sr) {
 #if defined(__mc68030__)
-    __asm__ volatile ("movec %0, %%cacr" : : "d"(saved_ow_cacr));
+    __asm__ volatile("movec %0, %%cacr" : : "d"(saved_ow_cacr));
 #endif
-    __asm__ volatile ("move.w %0, %%sr" : : "d"(sr) : "cc");
+    __asm__ volatile("move.w %0, %%sr" : : "d"(sr) : "cc");
 }
 #if 1
 static bool ow_reset(void) {

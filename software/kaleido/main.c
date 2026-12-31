@@ -10,86 +10,79 @@
 #include "kaleido_beads.h"
 #include "kaleido_hud.h"
 
-#define SCR_W        320
-#define SCR_H        240
-#define CENTER_X     216
-#define CENTER_Y     120
-#define RADIUS       96
-#define RADIUS_SQ    (RADIUS * RADIUS)
+#define SCR_W 320
+#define SCR_H 240
+#define CENTER_X 216
+#define CENTER_Y 120
+#define RADIUS 96
+#define RADIUS_SQ (RADIUS * RADIUS)
 
-#define SCOPE_X0     (CENTER_X - RADIUS) /* 120 */
-#define SCOPE_Y0     (CENTER_Y - RADIUS) /* 24 */
-#define SCOPE_W      (RADIUS * 2)        /* 192 */
-#define SCOPE_H      (RADIUS * 2)        /* 192 */
+#define SCOPE_X0 (CENTER_X - RADIUS) /* 120 */
+#define SCOPE_Y0 (CENTER_Y - RADIUS) /* 24 */
+#define SCOPE_W (RADIUS * 2)         /* 192 */
+#define SCOPE_H (RADIUS * 2)         /* 192 */
 
 #define MAX_XRA_FILES 32
-#define CIRCLE_STEPS  384
+#define CIRCLE_STEPS 384
 
 /* Canonical 60-deg wedge pixels (~4,850 entries in cached lower 1 MB) */
 typedef struct {
     uint16_t flat_idx; /* theta * RADIUS + r */
-    uint8_t  theta;
-    uint8_t  is_rim;
+    uint8_t theta;
+    uint8_t is_rim;
 } canon_px_t;
 
 /* All hot buffers kept inside cached lower 1 MB RAM (0x00080000 .. 0x000EAFFF) */
-static uint8_t     * const tex_buf   = (uint8_t     *)0x00080000UL; /* 76,800 B (320x240) */
-static uint8_t     * const full_fb   = (uint8_t     *)0x00093000UL; /* 76,800 B (320x240) */
-static canon_px_t  * const canon_lut = (canon_px_t  *)0x000A6000UL; /* 20,800 B (5,200 x 4) */
-static uint8_t     * const canon_col = (uint8_t     *)0x000AC000UL; /*  5,200 B color cache */
-static int16_t     (* const rad_u)[RADIUS] = (int16_t (*)[RADIUS])0x000AE000UL; /* 12,288 B */
-static int16_t     (* const rad_v)[RADIUS] = (int16_t (*)[RADIUS])0x000B1000UL; /* 12,288 B */
-static uint16_t    (* const dest_map)[SCOPE_W * SCOPE_H] =
+static uint8_t *const tex_buf = (uint8_t *)0x00080000UL;                   /* 76,800 B (320x240) */
+static uint8_t *const full_fb = (uint8_t *)0x00093000UL;                   /* 76,800 B (320x240) */
+static canon_px_t *const canon_lut = (canon_px_t *)0x000A6000UL;           /* 20,800 B (5,200 x 4) */
+static uint8_t *const canon_col = (uint8_t *)0x000AC000UL;                 /*  5,200 B color cache */
+static int16_t (*const rad_u)[RADIUS] = (int16_t (*)[RADIUS])0x000AE000UL; /* 12,288 B */
+static int16_t (*const rad_v)[RADIUS] = (int16_t (*)[RADIUS])0x000B1000UL; /* 12,288 B */
+static uint16_t (*const dest_map)[SCOPE_W * SCOPE_H] =
     (uint16_t (*)[SCOPE_W * SCOPE_H])0x000B4000UL; /* 221,184 B (3 modes x 192x192 x 2 B) */
 
 static int num_canon = 0;
 
 typedef struct {
-    char     magic[4];   /* "XRAW" */
-    uint16_t width;      /* 320 or 424 */
-    uint16_t height;     /* 240 */
-    uint8_t  reserved[8];
+    char magic[4];   /* "XRAW" */
+    uint16_t width;  /* 320 or 424 */
+    uint16_t height; /* 240 */
+    uint8_t reserved[8];
 } xraw_header_t;
 
-static const uint16_t ansi_colors[16] = {
-    0x0000, 0x000a, 0x00a0, 0x00aa, 0x0a00, 0x0a0a, 0x0aa0, 0x0aaa,
-    0x0555, 0x055f, 0x05f5, 0x05ff, 0x0f55, 0x0f5f, 0x0ff5, 0x0fff
-};
+static const uint16_t ansi_colors[16] = {0x0000, 0x000a, 0x00a0, 0x00aa, 0x0a00, 0x0a0a, 0x0aa0, 0x0aaa,
+                                         0x0555, 0x055f, 0x05f5, 0x05ff, 0x0f55, 0x0f5f, 0x0ff5, 0x0fff};
 
 static const int32_t SIN_Q1[97] = {
-        0,  1072,  2144,  3216,  4286,  5356,  6424,  7490,  8555,  9616, 10676, 11732,
-    12785, 13835, 14881, 15924, 16962, 17996, 19024, 20048, 21066, 22078, 23085, 24085,
-    25080, 26067, 27048, 28021, 28987, 29946, 30896, 31838, 32768, 33696, 34612, 35519,
-    36410, 37298, 38176, 39040, 39898, 40746, 41582, 42404, 43220, 44024, 44816, 45596,
-    46341, 47118, 47858, 48586, 49302, 50004, 50692, 51368, 52030, 52678, 53312, 53932,
-    54538, 55130, 55706, 56268, 56756, 57348, 57866, 58368, 58854, 59326, 59782, 60222,
-    60646, 61054, 61446, 61822, 62182, 62526, 62854, 63166, 63460, 63738, 64000, 64246,
-    64474, 64686, 64882, 65060, 65222, 65366, 65494, 65606, 65536, 65536, 65536, 65536,
-    65536
-};
+    0,     1072,  2144,  3216,  4286,  5356,  6424,  7490,  8555,  9616,  10676, 11732, 12785, 13835,
+    14881, 15924, 16962, 17996, 19024, 20048, 21066, 22078, 23085, 24085, 25080, 26067, 27048, 28021,
+    28987, 29946, 30896, 31838, 32768, 33696, 34612, 35519, 36410, 37298, 38176, 39040, 39898, 40746,
+    41582, 42404, 43220, 44024, 44816, 45596, 46341, 47118, 47858, 48586, 49302, 50004, 50692, 51368,
+    52030, 52678, 53312, 53932, 54538, 55130, 55706, 56268, 56756, 57348, 57866, 58368, 58854, 59326,
+    59782, 60222, 60646, 61054, 61446, 61822, 62182, 62526, 62854, 63166, 63460, 63738, 64000, 64246,
+    64474, 64686, 64882, 65060, 65222, 65366, 65494, 65606, 65536, 65536, 65536, 65536, 65536};
 
-static const uint8_t ATAN_OCT[49] = {
-     0,  1,  3,  4,  5,  6,  8,  9, 10, 11, 13, 14, 15, 16, 17, 19,
-    20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
-    36, 37, 37, 38, 39, 40, 41, 42, 42, 43, 44, 45, 45, 46, 47, 47, 48
-};
+static const uint8_t ATAN_OCT[49] = {0,  1,  3,  4,  5,  6,  8,  9,  10, 11, 13, 14, 15, 16, 17, 19, 20,
+                                     21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
+                                     37, 38, 39, 40, 41, 42, 42, 43, 44, 45, 45, 46, 47, 47, 48};
 
-static int32_t  sin_lut[CIRCLE_STEPS];
+static int32_t sin_lut[CIRCLE_STEPS];
 static uint16_t wrap_u[SCR_W * 4];
 static uint32_t wrap_v_row[SCR_H * 4];
 
 static uint16_t pal_buf[256];
-static uint8_t  row_tmp[424];
+static uint8_t row_tmp[424];
 
 static char xra_files[MAX_XRA_FILES][32];
-static int  num_xra_files = 0;
-static int  cur_xra_idx   = 0;
-static bool sd_ready      = false;
+static int num_xra_files = 0;
+static int cur_xra_idx = 0;
+static bool sd_ready = false;
 
 static void build_tables(void) {
     for (int i = 0; i < 96; i++) {
-        sin_lut[i]       =  SIN_Q1[i];
-        sin_lut[96 + i]  =  SIN_Q1[96 - i];
+        sin_lut[i] = SIN_Q1[i];
+        sin_lut[96 + i] = SIN_Q1[96 - i];
         sin_lut[192 + i] = -SIN_Q1[i];
         sin_lut[288 + i] = -SIN_Q1[96 - i];
     }
@@ -175,15 +168,15 @@ __attribute__((noinline)) static void build_polar_lut(void) {
                 uint8_t r = int_sqrt(r2);
                 canon_px_t *c = &canon_lut[num_canon];
                 c->flat_idx = (uint16_t)((uint16_t)theta * RADIUS + r);
-                c->theta    = (uint8_t)theta;
-                c->is_rim   = (uint8_t)(r >= RADIUS - 2);
+                c->theta = (uint8_t)theta;
+                c->is_rim = (uint8_t)(r >= RADIUS - 2);
                 grid_idx[py][px] = (uint16_t)num_canon;
                 num_canon++;
             }
         }
     }
 
-    static const int wedge_sz[3] = { 64, 48, 32 };
+    static const int wedge_sz[3] = {64, 48, 32};
 
     for (int mode = 0; mode < 3; mode++) {
         int wsz = wedge_sz[mode];
@@ -200,15 +193,21 @@ __attribute__((noinline)) static void build_polar_lut(void) {
                 }
 
                 int theta = int_atan2_384(dy, dx);
-                int sec   = theta / wsz;
-                int loc   = theta % wsz;
-                int fold  = (sec & 1) ? ((wsz - 1) - loc) : loc;
+                int sec = theta / wsz;
+                int loc = theta % wsz;
+                int fold = (sec & 1) ? ((wsz - 1) - loc) : loc;
 
                 uint8_t r = int_sqrt(r2);
                 int sx = RADIUS + (int)((r * fp_cos(fold) + 32768L) >> 16);
                 int sy = RADIUS + (int)((r * fp_sin(fold) + 32768L) >> 16);
-                if (sx < 0) sx = 0; else if (sx >= SCOPE_W) sx = SCOPE_W - 1;
-                if (sy < 0) sy = 0; else if (sy >= SCOPE_H) sy = SCOPE_H - 1;
+                if (sx < 0)
+                    sx = 0;
+                else if (sx >= SCOPE_W)
+                    sx = SCOPE_W - 1;
+                if (sy < 0)
+                    sy = 0;
+                else if (sy >= SCOPE_H)
+                    sy = SCOPE_H - 1;
 
                 uint16_t idx = grid_idx[sy][sx];
                 if (idx == 0xFFFFU) {
@@ -232,13 +231,29 @@ static void generate_fallback_stained_glass(void) {
     pal_buf[0] = 0x0000;
     for (int i = 1; i < 256; i++) {
         int sector = (i - 1) >> 6;
-        int shade  = ((i - 1) & 63) >> 2;
+        int shade = ((i - 1) & 63) >> 2;
         uint16_t r = 0, g = 0, b = 0;
         switch (sector) {
-            case 0: r = shade >> 2; g = shade >> 1; b = shade;      break;
-            case 1: r = shade;      g = (shade * 3) >> 2; b = 1;    break;
-            case 2: r = shade;      g = shade >> 2; b = shade >> 1; break;
-            default: r = shade >> 2; g = shade;     b = shade >> 1; break;
+        case 0:
+            r = shade >> 2;
+            g = shade >> 1;
+            b = shade;
+            break;
+        case 1:
+            r = shade;
+            g = (shade * 3) >> 2;
+            b = 1;
+            break;
+        case 2:
+            r = shade;
+            g = shade >> 2;
+            b = shade >> 1;
+            break;
+        default:
+            r = shade >> 2;
+            g = shade;
+            b = shade >> 1;
+            break;
         }
         pal_buf[i] = (uint16_t)(((r & 0xFU) << 8) | ((g & 0xFU) << 4) | (b & 0xFU));
     }
@@ -272,10 +287,8 @@ static void generate_fallback_stained_glass(void) {
 static bool has_xra_ext(const char *name) {
     size_t len = strlen(name);
     if (len < 5) return false;
-    return (name[len - 4] == '.' &&
-            toupper((unsigned char)name[len - 3]) == 'X' &&
-            toupper((unsigned char)name[len - 2]) == 'R' &&
-            toupper((unsigned char)name[len - 1]) == 'A');
+    return (name[len - 4] == '.' && toupper((unsigned char)name[len - 3]) == 'X' &&
+            toupper((unsigned char)name[len - 2]) == 'R' && toupper((unsigned char)name[len - 1]) == 'A');
 }
 
 static bool str_eq_nocase(const char *a, const char *b) {
@@ -330,8 +343,7 @@ static bool load_xra_texture(const char *path) {
     if (!f) return false;
 
     xraw_header_t hdr;
-    if (fl_fread(&hdr, 1, sizeof(hdr), f) != sizeof(hdr) ||
-        hdr.magic[0] != 'X' || hdr.magic[1] != 'R' ||
+    if (fl_fread(&hdr, 1, sizeof(hdr), f) != sizeof(hdr) || hdr.magic[0] != 'X' || hdr.magic[1] != 'R' ||
         hdr.magic[2] != 'A' || hdr.magic[3] != 'W') {
         fl_fclose(f);
         return false;
@@ -346,7 +358,7 @@ static bool load_xra_texture(const char *path) {
         fl_fclose(f);
         return false;
     }
-    pal_buf[0]   = 0x0000;
+    pal_buf[0] = 0x0000;
     pal_buf[253] = 0x0FF0; /* Keep HUD gold & white crisp on any .XRA palette */
     pal_buf[254] = 0x00FF;
     pal_buf[255] = 0x0FFF;
@@ -379,7 +391,7 @@ static void upload_palette(void) {
 
 static void init_xosera_320x240_8bpp(uint16_t *orig_width, uint16_t *orig_tile_ctrl) {
     xv_prep();
-    *orig_width     = xosera_vid_width();
+    *orig_width = xosera_vid_width();
     *orig_tile_ctrl = xreg_getw(PA_TILE_CTRL);
 
     if (xosera_vid_width() != 640) {
@@ -507,30 +519,44 @@ static void render_kaleidoscope(int u_center, int v_center, int angle, int32_t z
     for (int py = 0; py < SCOPE_H; py++) {
         uint8_t *dst = &full_fb[(SCOPE_Y0 + py) * SCR_W + SCOPE_X0];
         uint16_t blocks = SCOPE_W / 16; /* 12 blocks x 16 px = 192 px */
-        __asm__ volatile (
-            "1:\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "move.w (%0)+, %%d0\n\t" "move.b (%3, %%d0.w), (%1)+\n\t"
-            "subq.w #1, %2\n\t"
-            "bne.s  1b\n\t"
-            : "+a"(m), "+a"(dst), "+d"(blocks)
-            : "a"(cc)
-            : "d0", "memory", "cc"
-        );
+        __asm__ volatile("1:\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "move.w (%0)+, %%d0\n\t"
+                         "move.b (%3, %%d0.w), (%1)+\n\t"
+                         "subq.w #1, %2\n\t"
+                         "bne.s  1b\n\t"
+                         : "+a"(m), "+a"(dst), "+d"(blocks)
+                         : "a"(cc)
+                         : "d0", "memory", "cc");
     }
 }
 
@@ -547,7 +573,7 @@ static void present_frame(bool show_hud) {
             const uint32_t *lptr = (const uint32_t *)(const void *)&full_fb[py * SCR_W];
             for (uint16_t i = 0; i < longs_per_row; i++) {
                 uint32_t v = *lptr++;
-                __asm__ volatile ("movep.l %0, 0x28(%1)" : : "d"(v), "a"(xosera_ptr));
+                __asm__ volatile("movep.l %0, 0x28(%1)" : : "d"(v), "a"(xosera_ptr));
             }
         }
     } else {
@@ -559,7 +585,7 @@ static void present_frame(bool show_hud) {
             const uint32_t *lptr = (const uint32_t *)(const void *)&full_fb[(SCOPE_Y0 + py) * SCR_W + SCOPE_X0];
             for (uint16_t i = 0; i < longs_per_row; i++) {
                 uint32_t v = *lptr++;
-                __asm__ volatile ("movep.l %0, 0x28(%1)" : : "d"(v), "a"(xosera_ptr));
+                __asm__ volatile("movep.l %0, 0x28(%1)" : : "d"(v), "a"(xosera_ptr));
             }
         }
     }
@@ -594,19 +620,20 @@ int kmain(void) {
     uint16_t orig_width = 0, orig_tile_ctrl = 0;
     init_xosera_320x240_8bpp(&orig_width, &orig_tile_ctrl);
 
-    int     angle_fp  = 0;
-    int     u_fp      = 160 << 8;
-    int     v_fp      = 120 << 8;
-    int32_t zoom_fp   = 0x00010000L;
-    bool    auto_spin = true;
-    uint8_t sym_mode  = 0;
-    bool    bead_mode = false;
-    bool    show_hud  = true;
+    int angle_fp = 0;
+    int u_fp = 160 << 8;
+    int v_fp = 120 << 8;
+    int32_t zoom_fp = 0x00010000L;
+    bool auto_spin = true;
+    uint8_t sym_mode = 0;
+    bool bead_mode = false;
+    bool show_hud = true;
 
     int prev_mx = mouse.x;
     int prev_my = mouse.y;
 
-    mouse_set_pos(&mouse, SCR_W / 2, SCR_H / 2); prev_mx = SCR_W / 2; 
+    mouse_set_pos(&mouse, SCR_W / 2, SCR_H / 2);
+    prev_mx = SCR_W / 2;
     prev_my = SCR_H / 2;
     while (true) {
         int last_dx = 0;
@@ -621,8 +648,8 @@ int kmain(void) {
                 last_dx = dx;
                 last_dy = dy;
                 angle_fp += dx * 64;
-                u_fp     += dx << 8;
-                v_fp     += dy << 8;
+                u_fp += dx << 8;
+                v_fp += dy << 8;
                 mouse_set_pos(&mouse, SCR_W / 2, SCR_H / 2);
                 prev_mx = SCR_W / 2;
                 prev_my = SCR_H / 2;
@@ -648,8 +675,8 @@ int kmain(void) {
 
         if (auto_spin) {
             angle_fp += 256;
-            u_fp     += 192;
-            v_fp     += 128;
+            u_fp += 192;
+            v_fp += 128;
         }
 
         while (mcCheckchar()) {
@@ -662,22 +689,60 @@ int kmain(void) {
                     if ((c2 == '[' || c2 == 'O') && mcCheckchar()) {
                         unsigned char c3 = (unsigned char)mcReadchar();
                         const int step = 4 << 8; /* 4 pixels per keypress */
-                        if (c3 == 'A') { v_fp -= step; last_dy -= 6; continue; } /* Up */
-                        if (c3 == 'B') { v_fp += step; last_dy += 6; continue; } /* Down */
-                        if (c3 == 'C') { u_fp += step; last_dx += 6; continue; } /* Right */
-                        if (c3 == 'D') { u_fp -= step; last_dx -= 6; continue; } /* Left */
+                        if (c3 == 'A') {
+                            v_fp -= step;
+                            last_dy -= 6;
+                            continue;
+                        } /* Up */
+                        if (c3 == 'B') {
+                            v_fp += step;
+                            last_dy += 6;
+                            continue;
+                        } /* Down */
+                        if (c3 == 'C') {
+                            u_fp += step;
+                            last_dx += 6;
+                            continue;
+                        } /* Right */
+                        if (c3 == 'D') {
+                            u_fp -= step;
+                            last_dx -= 6;
+                            continue;
+                        } /* Left */
                     }
                 }
                 continue;
             }
 
             /* WASD cursor pan (4 px/step) + [ / ] manual angle rotation */
-            if (c == 'w' || c == 'W') { v_fp -= (4 << 8); last_dy -= 6; continue; }
-            if (c == 's' || c == 'S') { v_fp += (4 << 8); last_dy += 6; continue; }
-            if (c == 'd' || c == 'D') { u_fp += (4 << 8); last_dx += 6; continue; }
-            if (c == 'a' || c == 'A') { u_fp -= (4 << 8); last_dx -= 6; continue; }
-            if (c == '[' || c == ',') { angle_fp -= (4 << 8); continue; }
-            if (c == ']' || c == '.') { angle_fp += (4 << 8); continue; }
+            if (c == 'w' || c == 'W') {
+                v_fp -= (4 << 8);
+                last_dy -= 6;
+                continue;
+            }
+            if (c == 's' || c == 'S') {
+                v_fp += (4 << 8);
+                last_dy += 6;
+                continue;
+            }
+            if (c == 'd' || c == 'D') {
+                u_fp += (4 << 8);
+                last_dx += 6;
+                continue;
+            }
+            if (c == 'a' || c == 'A') {
+                u_fp -= (4 << 8);
+                last_dx -= 6;
+                continue;
+            }
+            if (c == '[' || c == ',') {
+                angle_fp -= (4 << 8);
+                continue;
+            }
+            if (c == ']' || c == '.') {
+                angle_fp += (4 << 8);
+                continue;
+            }
 
             if (c == 'q' || c == 'Q') {
                 restore_text_console(orig_width, orig_tile_ctrl);
@@ -741,17 +806,15 @@ int kmain(void) {
                 sname = xra_files[cur_xra_idx];
                 if (sname[0] == '/') sname++;
             }
-            kaleido_hud_state_t hst = {
-                .show_hud  = show_hud,
-                .bead_mode = bead_mode,
-                .sym_mode  = sym_mode,
-                .auto_spin = auto_spin,
-                .angle_384 = cur_a,
-                .u_center  = cur_u,
-                .v_center  = cur_v,
-                .zoom_fp   = zoom_fp,
-                .src_name  = sname
-            };
+            kaleido_hud_state_t hst = {.show_hud = show_hud,
+                                       .bead_mode = bead_mode,
+                                       .sym_mode = sym_mode,
+                                       .auto_spin = auto_spin,
+                                       .angle_384 = cur_a,
+                                       .u_center = cur_u,
+                                       .v_center = cur_v,
+                                       .zoom_fp = zoom_fp,
+                                       .src_name = sname};
             hud_render(full_fb, tex_buf, SCR_W, SCR_H, &hst);
         }
 

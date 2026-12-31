@@ -22,14 +22,18 @@ void rosco_set_args_from_cmdline(const char *prog_name, const char *arg_str) {
     /* Tokenize whitespace-separated or "quoted" arguments */
     const char *p = arg_str;
     while (p && *p && argc < ROSCO_MAX_ARGC && ppos + 2U < ROSCO_ARGS_POOL) {
-        while (*p == ' ' || *p == '\t') p++;
+        while (*p == ' ' || *p == '\t')
+            p++;
         if (*p == '\0') break;
         char quote = 0;
         if (*p == '"' || *p == '\'') quote = *p++;
         size_t start = ppos;
         while (*p && ppos + 1U < ROSCO_ARGS_POOL) {
             if (quote) {
-                if (*p == quote) { p++; break; }
+                if (*p == quote) {
+                    p++;
+                    break;
+                }
             } else if (*p == ' ' || *p == '\t') {
                 break;
             }
@@ -39,7 +43,7 @@ void rosco_set_args_from_cmdline(const char *prog_name, const char *arg_str) {
         blk->argv[argc++] = pool + start;
     }
 
-    blk->argc  = argc;
+    blk->argc = argc;
     blk->magic = ROSCO_ARGS_MAGIC;
 }
 

@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include "../common/mem_map.h"
 
-#define XTUI_STAGE_ADDR      ((uint32_t)ROSCO_STAGE_ADDR)
+#define XTUI_STAGE_ADDR ((uint32_t)ROSCO_STAGE_ADDR)
 #define XTUI_STAGE_MAX_BYTES ((uint32_t)ROSCO_STAGE_MAX_BYTES)
 
 /* Max supported text grid (covers 640x480 80x30 up to 848x480 106x60) */
@@ -13,22 +13,22 @@
 #define XTUI_MAX_ROWS 60
 
 /* Standard CGA/ANSI 4-bit colors (fg: 0..15, bg: 0..7) */
-#define XTUI_COL_BLACK   0
-#define XTUI_COL_BLUE    1
-#define XTUI_COL_GREEN   2
-#define XTUI_COL_CYAN    3
-#define XTUI_COL_RED     4
+#define XTUI_COL_BLACK 0
+#define XTUI_COL_BLUE 1
+#define XTUI_COL_GREEN 2
+#define XTUI_COL_CYAN 3
+#define XTUI_COL_RED 4
 #define XTUI_COL_MAGENTA 5
-#define XTUI_COL_BROWN   6
-#define XTUI_COL_SILVER  7
-#define XTUI_COL_GRAY    8
-#define XTUI_COL_LTBLUE  9
+#define XTUI_COL_BROWN 6
+#define XTUI_COL_SILVER 7
+#define XTUI_COL_GRAY 8
+#define XTUI_COL_LTBLUE 9
 #define XTUI_COL_LTGREEN 10
-#define XTUI_COL_LTCYAN  11
-#define XTUI_COL_LTRED     12
+#define XTUI_COL_LTCYAN 11
+#define XTUI_COL_LTRED 12
 #define XTUI_COL_LTMAGENTA 13
-#define XTUI_COL_YELLOW    14
-#define XTUI_COL_WHITE     15
+#define XTUI_COL_YELLOW 14
+#define XTUI_COL_WHITE 15
 
 #define XTUI_ATTR(fg, bg) ((uint8_t)(((bg & 0x07U) << 4) | (fg & 0x0FU)))
 
@@ -47,8 +47,16 @@ typedef enum {
     EV_KEY_TAB,
     EV_KEY_ENTER,
     EV_KEY_ESC,
-    EV_KEY_F1, EV_KEY_F2, EV_KEY_F3, EV_KEY_F4, EV_KEY_F5,
-    EV_KEY_F6, EV_KEY_F7, EV_KEY_F8, EV_KEY_F9, EV_KEY_F10,
+    EV_KEY_F1,
+    EV_KEY_F2,
+    EV_KEY_F3,
+    EV_KEY_F4,
+    EV_KEY_F5,
+    EV_KEY_F6,
+    EV_KEY_F7,
+    EV_KEY_F8,
+    EV_KEY_F9,
+    EV_KEY_F10,
     EV_MOUSE_MOVE,
     EV_MOUSE_CLICK,
     EV_MOUSE_RCLICK
@@ -56,28 +64,28 @@ typedef enum {
 
 typedef struct {
     xtui_ev_type_t type;
-    char           ch;
-    uint8_t        col;   /* Mouse column (0..cols-1) */
-    uint8_t        row;   /* Mouse row    (0..rows-1) */
-    uint8_t        btns;  /* Bit 1 = Left, Bit 0 = Right */
+    char ch;
+    uint8_t col;  /* Mouse column (0..cols-1) */
+    uint8_t row;  /* Mouse row    (0..rows-1) */
+    uint8_t btns; /* Bit 1 = Left, Bit 0 = Right */
 } xtui_event_t;
 
 /* Virtual Scrollable List Widget */
 typedef void (*xtui_row_cb_t)(int index, char *out_buf, int max_len, uint8_t *out_attr, void *user);
 
 typedef struct {
-    uint8_t       x, y, w, h;
-    const char   *title;
-    int           item_count;
-    int           top_index;
-    int           sel_index;
-    bool          focused;
-    uint8_t       border_attr;
-    uint8_t       focus_attr;
-    uint8_t       item_attr;
-    uint8_t       sel_attr;
+    uint8_t x, y, w, h;
+    const char *title;
+    int item_count;
+    int top_index;
+    int sel_index;
+    bool focused;
+    uint8_t border_attr;
+    uint8_t focus_attr;
+    uint8_t item_attr;
+    uint8_t sel_attr;
     xtui_row_cb_t get_row;
-    void         *user;
+    void *user;
 } xtui_list_t;
 
 /* Lifecycle & Screen Dimensions */
@@ -105,6 +113,5 @@ bool xtui_input_box(const char *title, const char *prompt, char *buf, int max_le
 /* Dirty-Span Flush & Input Polling */
 void xtui_refresh(void);
 bool xtui_poll_event(xtui_event_t *ev);
-
 
 #endif

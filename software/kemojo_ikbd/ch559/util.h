@@ -23,7 +23,7 @@ void UART0Send(unsigned char b);
 #define PIN_MODE_INPUT_OUTPUT_PULLUP_2CLK 6
 void pinMode(unsigned char port, unsigned char pin, unsigned char mode);
 
-typedef void(* __data FunctionReference)();
+typedef void (*__data FunctionReference)();
 extern FunctionReference runBootloader;
 
 #endif

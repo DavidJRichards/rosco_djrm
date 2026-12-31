@@ -3,8 +3,7 @@
 #include <easy68k/easy68k.h>
 #include "disasm.h"
 
-void kmain(void)
-{
+void kmain(void) {
     uint32_t start_addr = 0x00E10000;
     uint32_t next_addr = start_addr;
     char input[40];
@@ -12,8 +11,7 @@ void kmain(void)
     e68Println("68030 Disassembler for rosco_m68k");
     e68Println("---------------------------------");
 
-    while (1)
-    {
+    while (1) {
         m68k_disasm(start_addr, &next_addr, 20);
         e68Print("\r\n[Enter] next 20, [hex addr] jump, [q] quit: ");
         e68ReadlnStr(input);

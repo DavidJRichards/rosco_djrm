@@ -84,80 +84,80 @@ void kmain(void) {
         read_line(line, sizeof(line));
 
         switch (line[0]) {
-            case '1':
-                mmu_print_dump();
-                break;
-            case '2':
-                printf("\r\n--- Standard Region Probes ---\r\n");
-                mmu_print_ptest(0x00000000UL, false, true);
-                mmu_print_ptest(0x00080000UL, true,  true);
-                mmu_print_ptest(0x00E00000UL, true,  true);
-                mmu_print_ptest(0x00F00000UL, true,  true);
-                mmu_print_ptest(0x01000000UL, false, true);
-                break;
-            case '3': {
-                printf("Enter hex address (e.g. 00F00000): 0x");
-                read_line(line, sizeof(line));
-                uint32_t addr = parse_hex(line);
-                mmu_print_ptest(addr, false, true);
-                mmu_print_ptest(addr, true,  true);
-                break;
+        case '1':
+            mmu_print_dump();
+            break;
+        case '2':
+            printf("\r\n--- Standard Region Probes ---\r\n");
+            mmu_print_ptest(0x00000000UL, false, true);
+            mmu_print_ptest(0x00080000UL, true, true);
+            mmu_print_ptest(0x00E00000UL, true, true);
+            mmu_print_ptest(0x00F00000UL, true, true);
+            mmu_print_ptest(0x01000000UL, false, true);
+            break;
+        case '3': {
+            printf("Enter hex address (e.g. 00F00000): 0x");
+            read_line(line, sizeof(line));
+            uint32_t addr = parse_hex(line);
+            mmu_print_ptest(addr, false, true);
+            mmu_print_ptest(addr, true, true);
+            break;
+        }
+        case '4':
+            mmu_write_tt0(0x00008507UL);
+            printf("TT0 set to 0x00008507.\r\n");
+            break;
+        case '5':
+            mmu_write_tt0(0x00000000UL);
+            printf("TT0 disabled (0x00000000).\r\n");
+            break;
+        case '6':
+            mmu_setup_identity_table();
+            break;
+        case '7':
+            if (!mmu_is_table_ready()) {
+                printf("Run option 6 first!\r\n");
+            } else {
+                mmu_write_tc(0x80F89000UL);
+                printf("Page translation ENABLED (TC = 0x80F89000).\r\n");
             }
-            case '4':
-                mmu_write_tt0(0x00008507UL);
-                printf("TT0 set to 0x00008507.\r\n");
-                break;
-            case '5':
-                mmu_write_tt0(0x00000000UL);
-                printf("TT0 disabled (0x00000000).\r\n");
-                break;
-            case '6':
-                mmu_setup_identity_table();
-                break;
-            case '7':
-                if (!mmu_is_table_ready()) {
-                    printf("Run option 6 first!\r\n");
-                } else {
-                    mmu_write_tc(0x80F89000UL);
-                    printf("Page translation ENABLED (TC = 0x80F89000).\r\n");
-                }
-                break;
-            case '8':
-                mmu_write_tc(0x00000000UL);
-                printf("Page translation DISABLED (TC = 0x00000000).\r\n");
-                break;
-            case 'a':
-            case 'A':
-                mmu_run_remap_experiment();
-                break;
-            case 'b':
-            case 'B':
-                mmu_run_write_protect_experiment();
-                break;
-            case 'c':
-            case 'C':
-                mmu_run_demand_paging_experiment();
-                break;
-            case 'd':
-            case 'D':
-                mmu_run_user_supervisor_experiment();
-                break;
-            case 'e':
-            case 'E':
-                mmu_run_two_level_tree_experiment();
-                break;
-            case 'f':
-            case 'F':
-                mmu_run_task_switch_experiment();
-                break;
-            case '0':
-                mmu_write_tc(0x00000000UL);
-                mmu_write_tt0(0x00000000UL);
-                printf("MMU reset and disabled. Returning to monitor...\r\n");
-                return;
-            default:
-                printf("Unknown option.\r\n");
-                break;
+            break;
+        case '8':
+            mmu_write_tc(0x00000000UL);
+            printf("Page translation DISABLED (TC = 0x00000000).\r\n");
+            break;
+        case 'a':
+        case 'A':
+            mmu_run_remap_experiment();
+            break;
+        case 'b':
+        case 'B':
+            mmu_run_write_protect_experiment();
+            break;
+        case 'c':
+        case 'C':
+            mmu_run_demand_paging_experiment();
+            break;
+        case 'd':
+        case 'D':
+            mmu_run_user_supervisor_experiment();
+            break;
+        case 'e':
+        case 'E':
+            mmu_run_two_level_tree_experiment();
+            break;
+        case 'f':
+        case 'F':
+            mmu_run_task_switch_experiment();
+            break;
+        case '0':
+            mmu_write_tc(0x00000000UL);
+            mmu_write_tt0(0x00000000UL);
+            printf("MMU reset and disabled. Returning to monitor...\r\n");
+            return;
+        default:
+            printf("Unknown option.\r\n");
+            break;
         }
     }
 }

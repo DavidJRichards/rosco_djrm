@@ -5,15 +5,12 @@
 #include <stdint.h>
 
 typedef struct {
-    char     name[96];
+    char name[96];
     uint32_t size;
-    bool     is_dir;
+    bool is_dir;
 } xtui_remote_entry_t;
 
-typedef enum {
-    XTUI_KERMIT_XPORT_SERIAL = 0,
-    XTUI_KERMIT_XPORT_TCP    = 1
-} xtui_kermit_xport_t;
+typedef enum { XTUI_KERMIT_XPORT_SERIAL = 0, XTUI_KERMIT_XPORT_TCP = 1 } xtui_kermit_xport_t;
 
 /* Select Serial (DUART A) or TCP (W5500 Socket 0) transport */
 void xtui_kermit_set_transport(xtui_kermit_xport_t mode);

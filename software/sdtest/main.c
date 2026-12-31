@@ -8,7 +8,7 @@
 static FL_DIR dirstat;
 static union {
     struct fs_dir_ent ent;
-    uint8_t           pad[512];
+    uint8_t pad[512];
 } dirent_u;
 
 static void list_dir(const char *path) {
@@ -21,9 +21,7 @@ static void list_dir(const char *path) {
 
     int count = 0;
     while (fl_readdir(&dirstat, &dirent_u.ent) == 0) {
-        printf("  %c %-24s %8lu\r\n",
-               dirent_u.ent.is_dir ? 'D' : 'F',
-               dirent_u.ent.filename,
+        printf("  %c %-24s %8lu\r\n", dirent_u.ent.is_dir ? 'D' : 'F', dirent_u.ent.filename,
                (unsigned long)dirent_u.ent.size);
         count++;
     }

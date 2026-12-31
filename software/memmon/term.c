@@ -7,14 +7,16 @@
 
 static void term_memmove(char *dst, const char *src, size_t n) {
     if (dst < src) {
-        for (size_t i = 0; i < n; i++) dst[i] = src[i];
+        for (size_t i = 0; i < n; i++)
+            dst[i] = src[i];
     } else if (dst > src) {
-        for (size_t i = n; i > 0; i--) dst[i - 1] = src[i - 1];
+        for (size_t i = n; i > 0; i--)
+            dst[i - 1] = src[i - 1];
     }
 }
 
 void print_char(char c) {
-    char s[2] = { c, '\0' };
+    char s[2] = {c, '\0'};
     e68Print(s);
 }
 
@@ -49,20 +51,20 @@ char *skip_spaces(char *p) {
 bool parse_hex(char **str, uint32_t *out) {
     char *p = skip_spaces(*str);
     uint32_t base = 16;
-	
-	/* Inside parse_hex(), right after char *p = skip_spaces(*str); */
-	char sym_buf[24];
-	size_t s = 0;
-	char *scan = p;
-	while (*scan && *scan != ' ' && *scan != '\t' && *scan != '\r' && *scan != '\n' && s < sizeof(sym_buf) - 1) {
-		sym_buf[s++] = *scan++;
-	}
-	sym_buf[s] = '\0';
-	if (s > 0 && lookup_rosco_symbol(sym_buf, out)) {
-		*str = scan;
-		return true;
-	}
-	
+
+    /* Inside parse_hex(), right after char *p = skip_spaces(*str); */
+    char sym_buf[24];
+    size_t s = 0;
+    char *scan = p;
+    while (*scan && *scan != ' ' && *scan != '\t' && *scan != '\r' && *scan != '\n' && s < sizeof(sym_buf) - 1) {
+        sym_buf[s++] = *scan++;
+    }
+    sym_buf[s] = '\0';
+    if (s > 0 && lookup_rosco_symbol(sym_buf, out)) {
+        *str = scan;
+        return true;
+    }
+
     if (*p == '0' && (*(p + 1) == 'x' || *(p + 1) == 'X')) {
         p += 2;
     } else if (*p == '$') {
@@ -142,11 +144,11 @@ bool parse_hex(char **str, uint32_t *out) {
 }
 #endif
 
-#define HIST_SIZE    8
+#define HIST_SIZE 8
 #define HIST_MAX_LEN 96
 
 static char hist_buf[HIST_SIZE][HIST_MAX_LEN];
-static int  hist_count = 0;
+static int hist_count = 0;
 
 static void term_out_str(const char *s) {
     while (*s) {
@@ -226,7 +228,7 @@ size_t mon_readline(char *buf, size_t max_len) {
             return len;
         }
         /* ... rest of mon_readline unchanged ... */
-	
+
         /* ANSI / VT100 Escape Sequences: ESC [ A/B/C/D/H/F/3~ */
         if (ch == 0x1B) {
             int c1 = mcReadchar();
@@ -259,19 +261,31 @@ size_t mon_readline(char *buf, size_t max_len) {
                         pos--;
                     }
                 } else if (c2 == 'H') { /* Home */
-                    while (pos > 0) { mcPrintchar('\b'); pos--; }
+                    while (pos > 0) {
+                        mcPrintchar('\b');
+                        pos--;
+                    }
                 } else if (c2 == 'F') { /* End */
-                    while (pos < len) { mcPrintchar(buf[pos]); pos++; }
+                    while (pos < len) {
+                        mcPrintchar(buf[pos]);
+                        pos++;
+                    }
                 } else if (c2 >= '1' && c2 <= '9') {
-                    int c3 = mcReadchar(); /* Consume '~' */
+                    int c3 = mcReadchar();                     /* Consume '~' */
                     if (c2 == '3' && c3 == '~' && pos < len) { /* Forward Delete */
                         term_memmove(&buf[pos], &buf[pos + 1], len - pos);
                         len--;
                         term_redraw_tail(buf, len, pos);
                     } else if ((c2 == '1' || c2 == '7') && c3 == '~') {
-                        while (pos > 0) { mcPrintchar('\b'); pos--; }
+                        while (pos > 0) {
+                            mcPrintchar('\b');
+                            pos--;
+                        }
                     } else if ((c2 == '4' || c2 == '8') && c3 == '~') {
-                        while (pos < len) { mcPrintchar(buf[pos]); pos++; }
+                        while (pos < len) {
+                            mcPrintchar(buf[pos]);
+                            pos++;
+                        }
                     }
                 }
             }
@@ -280,13 +294,19 @@ size_t mon_readline(char *buf, size_t max_len) {
 
         /* Ctrl+A (Home) */
         if (ch == 0x01) {
-            while (pos > 0) { mcPrintchar('\b'); pos--; }
+            while (pos > 0) {
+                mcPrintchar('\b');
+                pos--;
+            }
             continue;
         }
 
         /* Ctrl+E (End) */
         if (ch == 0x05) {
-            while (pos < len) { mcPrintchar(buf[pos]); pos++; }
+            while (pos < len) {
+                mcPrintchar(buf[pos]);
+                pos++;
+            }
             continue;
         }
 

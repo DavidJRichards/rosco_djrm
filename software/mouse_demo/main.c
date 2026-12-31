@@ -11,20 +11,11 @@
 #define HUD_H 8
 
 /* 8x8 4bpp arrow pointer (1 = white, 2 = black outline, 0 = transparent) */
-static const uint8_t pointer_8x8[8][8] = {
-    {1, 2, 0, 0, 0, 0, 0, 0},
-    {1, 1, 2, 0, 0, 0, 0, 0},
-    {1, 1, 1, 2, 0, 0, 0, 0},
-    {1, 1, 1, 1, 2, 0, 0, 0},
-    {1, 1, 1, 1, 1, 2, 0, 0},
-    {1, 1, 1, 2, 2, 0, 0, 0},
-    {1, 2, 1, 2, 0, 0, 0, 0},
-    {2, 0, 0, 2, 0, 0, 0, 0}
-};
+static const uint8_t pointer_8x8[8][8] = {{1, 2, 0, 0, 0, 0, 0, 0}, {1, 1, 2, 0, 0, 0, 0, 0}, {1, 1, 1, 2, 0, 0, 0, 0},
+                                          {1, 1, 1, 1, 2, 0, 0, 0}, {1, 1, 1, 1, 1, 2, 0, 0}, {1, 1, 1, 2, 2, 0, 0, 0},
+                                          {1, 2, 1, 2, 0, 0, 0, 0}, {2, 0, 0, 2, 0, 0, 0, 0}};
 
-static const uint8_t brush_colors[] = {
-    COL_GREEN, COL_YELLOW, COL_CYAN, COL_RED, COL_MAGENTA, COL_WHITE
-};
+static const uint8_t brush_colors[] = {COL_GREEN, COL_YELLOW, COL_CYAN, COL_RED, COL_MAGENTA, COL_WHITE};
 #define NUM_COLORS (sizeof(brush_colors) / sizeof(brush_colors[0]))
 
 static void draw_cursor(int x, int y) {
@@ -137,8 +128,14 @@ void kmain(void) {
                     }
                     if (x0 == x1 && y0 == y1) break;
                     int e2 = err << 1;
-                    if (e2 >= dy) { err += dy; x0 += sx; }
-                    if (e2 <= dx) { err += dx; y0 += sy; }
+                    if (e2 >= dy) {
+                        err += dy;
+                        x0 += sx;
+                    }
+                    if (e2 <= dx) {
+                        err += dx;
+                        y0 += sy;
+                    }
                 }
             }
 

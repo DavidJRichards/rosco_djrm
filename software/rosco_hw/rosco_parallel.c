@@ -1,9 +1,9 @@
 #include "rosco_parallel.h"
 
-#define RPAR_IN_A_PTR   ((volatile uint8_t *)RPAR_IN_A_ADDR)
-#define RPAR_OUT_A_PTR  ((volatile uint8_t *)RPAR_OUT_A_ADDR)
-#define RPAR_IN_B_PTR   ((volatile uint8_t *)RPAR_IN_B_ADDR)
-#define RPAR_OUT_B_PTR  ((volatile uint8_t *)RPAR_OUT_B_ADDR)
+#define RPAR_IN_A_PTR ((volatile uint8_t *)RPAR_IN_A_ADDR)
+#define RPAR_OUT_A_PTR ((volatile uint8_t *)RPAR_OUT_A_ADDR)
+#define RPAR_IN_B_PTR ((volatile uint8_t *)RPAR_IN_B_ADDR)
+#define RPAR_OUT_B_PTR ((volatile uint8_t *)RPAR_OUT_B_ADDR)
 
 static uint8_t shadow_a = 0x00;
 static uint8_t shadow_b = 0x00;

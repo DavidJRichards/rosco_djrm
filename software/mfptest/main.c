@@ -44,8 +44,8 @@ static void test_registers(void) {
     EXP_MFP_TDDR = 0xCC;
 
     char line[64];
-    snprintf(line, sizeof(line), "  Timers R/W: TA=0x%02X TB=0x%02X TC=0x%02X TD=0x%02X",
-             EXP_MFP_TADR, EXP_MFP_TBDR, EXP_MFP_TCDR, EXP_MFP_TDDR);
+    snprintf(line, sizeof(line), "  Timers R/W: TA=0x%02X TB=0x%02X TC=0x%02X TD=0x%02X", EXP_MFP_TADR, EXP_MFP_TBDR,
+             EXP_MFP_TCDR, EXP_MFP_TDDR);
     e68Println(line);
 }
 
@@ -60,8 +60,7 @@ static void test_timer_clock(void) {
     uint8_t c2 = rmfp_timer_c_read();
 
     char line[64];
-    snprintf(line, sizeof(line), "  TCDR samples: %u -> %u -> %u",
-             (unsigned)c0, (unsigned)c1, (unsigned)c2);
+    snprintf(line, sizeof(line), "  TCDR samples: %u -> %u -> %u", (unsigned)c0, (unsigned)c1, (unsigned)c2);
     e68Println(line);
     if (c0 != c1 || c1 != c2) {
         e68Println("  [PASS] Timer C counting! 4 MHz osc & PLD Q0 (2 MHz) verified.");
@@ -109,7 +108,7 @@ static void test_irq5(void) {
     EXP_MFP_IERB = 0x20; /* Bit 5 = Timer C Interrupt Enable */
     EXP_MFP_IMRB = 0x20; /* Bit 5 = Timer C Interrupt Unmask */
 
-    mcDelaymsec10(100);  /* Wait 1.00 second */
+    mcDelaymsec10(100); /* Wait 1.00 second */
 
     EXP_MFP_IERB = 0x00;
     EXP_MFP_IMRB = 0x00;

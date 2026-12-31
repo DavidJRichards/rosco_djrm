@@ -20,33 +20,33 @@ typedef enum {
 } piece_type_t;
 
 typedef struct {
-    uint8_t      board[BOARD_H][BOARD_W]; /* 0 = empty, 1..7 = piece_type_t */
+    uint8_t board[BOARD_H][BOARD_W]; /* 0 = empty, 1..7 = piece_type_t */
     piece_type_t cur_type;
-    int8_t       cur_rot;                 /* 0..3 */
-    int8_t       cur_x;
-    int8_t       cur_y;
-    int8_t       ghost_y;
+    int8_t cur_rot; /* 0..3 */
+    int8_t cur_x;
+    int8_t cur_y;
+    int8_t ghost_y;
 
     piece_type_t next_type;
     piece_type_t hold_type;
-    bool         hold_used;
+    bool hold_used;
 
     piece_type_t bag[7];
-    uint8_t      bag_idx;
-    uint32_t     rng_state;
+    uint8_t bag_idx;
+    uint32_t rng_state;
 
-    uint32_t     score;
-    uint16_t     lines;
-    uint8_t      level;
-    uint16_t     drop_timer;
-    uint16_t     lock_timer;
+    uint32_t score;
+    uint16_t lines;
+    uint8_t level;
+    uint16_t drop_timer;
+    uint16_t lock_timer;
 
-    bool         paused;
-    bool         game_over;
-    bool         dirty_board;
-    bool         dirty_hud;
-    
-    int8_t  last_clear_row;
+    bool paused;
+    bool game_over;
+    bool dirty_board;
+    bool dirty_hud;
+
+    int8_t last_clear_row;
     uint8_t clear_flash_timer;
 
 } tetris_t;

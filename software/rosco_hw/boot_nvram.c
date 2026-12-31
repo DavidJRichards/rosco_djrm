@@ -5,18 +5,18 @@
 
 static bool pld1_present(void) {
     uint8_t ok = 0;
-    __asm__ volatile (
-        "move.l  0x00000008, %%a0\n\t"
-        "lea     1f(%%pc), %%a1\n\t"
-        "move.l  %%a1, 0x00000008\n\t"
-        "move.l  %%sp, %%a1\n\t"
-        "move.b  0x00F0004F, %%d0\n\t"
-        "moveq   #1, %0\n\t"
-        "1:\n\t"
-        "move.l  %%a1, %%sp\n\t"
-        "move.l  %%a0, 0x00000008\n\t"
-        : "+d"(ok) : : "d0", "a0", "a1", "cc", "memory"
-    );
+    __asm__ volatile("move.l  0x00000008, %%a0\n\t"
+                     "lea     1f(%%pc), %%a1\n\t"
+                     "move.l  %%a1, 0x00000008\n\t"
+                     "move.l  %%sp, %%a1\n\t"
+                     "move.b  0x00F0004F, %%d0\n\t"
+                     "moveq   #1, %0\n\t"
+                     "1:\n\t"
+                     "move.l  %%a1, %%sp\n\t"
+                     "move.l  %%a0, 0x00000008\n\t"
+                     : "+d"(ok)
+                     :
+                     : "d0", "a0", "a1", "cc", "memory");
     return ok != 0;
 }
 
@@ -32,10 +32,10 @@ static uint8_t calc_crc8(const uint8_t *buf, uint32_t len) {
 }
 
 void boot_nvram_defaults(boot_nvram_cfg_t *cfg) {
-    cfg->vid_mode  = '2';
-    cfg->boot_sel  = 'S';
+    cfg->vid_mode = '2';
+    cfg->boot_sel = 'S';
     cfg->auto_save = 1;
-    cfg->con_mode  = 'A';
+    cfg->con_mode = 'A';
     const char *def_bin = "/EXPTEST.BIN";
     uint32_t i = 0;
     while (def_bin[i] != '\0' && i < BOOT_NV_CUSTOM_LEN - 1) {
@@ -45,7 +45,6 @@ void boot_nvram_defaults(boot_nvram_cfg_t *cfg) {
     cfg->custom_bin[i] = '\0';
 }
 
-
 bool boot_nvram_load(boot_nvram_cfg_t *cfg) {
     boot_nvram_defaults(cfg);
     if (!pld1_present()) return false;
@@ -54,8 +53,7 @@ bool boot_nvram_load(boot_nvram_cfg_t *cfg) {
     uint8_t raw[24];
 
     ri2c_start();
-    if (!ri2c_write_byte((uint8_t)(DS1307_I2C_ADDR << 1)) ||
-        !ri2c_write_byte(BOOT_NV_BASE_REG)) {
+    if (!ri2c_write_byte((uint8_t)(DS1307_I2C_ADDR << 1)) || !ri2c_write_byte(BOOT_NV_BASE_REG)) {
         ri2c_stop();
         return false;
     }
@@ -105,8 +103,7 @@ bool boot_nvram_save(const boot_nvram_cfg_t *cfg) {
     raw[23] = calc_crc8(raw, 23);
 
     ri2c_start();
-    if (!ri2c_write_byte((uint8_t)(DS1307_I2C_ADDR << 1)) ||
-        !ri2c_write_byte(BOOT_NV_BASE_REG)) {
+    if (!ri2c_write_byte((uint8_t)(DS1307_I2C_ADDR << 1)) || !ri2c_write_byte(BOOT_NV_BASE_REG)) {
         ri2c_stop();
         return false;
     }

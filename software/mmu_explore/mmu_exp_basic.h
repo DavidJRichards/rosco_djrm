@@ -5,7 +5,7 @@
 #include <stdbool.h>
 
 #define PAGE_TABLE_COUNT 512
-#define PAGE_SIZE_BYTES  32768
+#define PAGE_SIZE_BYTES 32768
 
 extern uint32_t page_table[PAGE_TABLE_COUNT];
 extern uint8_t phys_page_alpha[PAGE_SIZE_BYTES];

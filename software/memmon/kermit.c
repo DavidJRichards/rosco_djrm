@@ -3,7 +3,7 @@
 #include <string.h>
 #include <machine.h>
 #include <ctype.h>
-#include <sdfat.h> 
+#include <sdfat.h>
 #include "easy68k/easy68k.h"
 #include "term.h"
 #include "cdefs.h"
@@ -29,8 +29,8 @@ static uint8_t *rx_cur_ptr;
 #define DUART_RHRB_REG ((volatile uint8_t *)0x00F00017)
 
 static uint32_t rx_dot_accum = 0;
-static uint8_t  rx_dot_col   = 0;
-static bool     rx_aborted   = false;
+static uint8_t rx_dot_col = 0;
+static bool rx_aborted = false;
 
 static int duart_rx_byte(void) {
     while ((*DUART_SRA_REG & 0x01U) == 0) {
@@ -47,14 +47,16 @@ static int duart_rx_byte(void) {
 }
 
 static void console_only_putchar(char c) {
-    while ((*DUART_SRA_REG & 0x04U) == 0) { } /* Let any active Kermit TX byte finish */
-    *DUART_CRA_REG = 0x08;                   /* Disable DUART TX so serial stays silent */
-    mcPrintchar(c);                          /* Render on Xosera XANSI display only */
-    *DUART_CRA_REG = 0x04;                   /* Re-enable DUART TX */
+    while ((*DUART_SRA_REG & 0x04U) == 0) {
+    }                      /* Let any active Kermit TX byte finish */
+    *DUART_CRA_REG = 0x08; /* Disable DUART TX so serial stays silent */
+    mcPrintchar(c);        /* Render on Xosera XANSI display only */
+    *DUART_CRA_REG = 0x04; /* Re-enable DUART TX */
 }
 
 static void duart_tx_byte(uint8_t ch) {
-    while ((*DUART_SRA_REG & 0x04U) == 0) { }
+    while ((*DUART_SRA_REG & 0x04U) == 0) {
+    }
     *DUART_TBA_REG = ch;
 }
 
@@ -71,12 +73,11 @@ static int readpkt(struct k_data *kd, UCHAR *p, int len) {
 
     while (1) {
         x = duart_rx_byte();
-	if (x < 0) return -1;
-	
+        if (x < 0) return -1;
+
         c = (kd->parity) ? (UCHAR)(x & 0x7f) : (UCHAR)(x & 0xff);
 
-        if (!flag && c != kd->r_soh)
-            continue;
+        if (!flag && c != kd->r_soh) continue;
 
         if (c == kd->r_soh) {
             flag = 1;
@@ -84,8 +85,7 @@ static int readpkt(struct k_data *kd, UCHAR *p, int len) {
         } else if (c == kd->r_eom || c == '\012') {
             return n;
         } else {
-            if (n++ > kd->r_maxlen)
-                return 0;
+            if (n++ > kd->r_maxlen) return 0;
             *p++ = (UCHAR)(x & 0xff);
         }
     }
@@ -100,12 +100,17 @@ static int tx_data(struct k_data *kd, UCHAR *p, int n) {
 }
 
 static int openfile(struct k_data *kd, UCHAR *s, int mode) {
-    (void)kd; (void)s; (void)mode;
+    (void)kd;
+    (void)s;
+    (void)mode;
     return X_OK;
 }
 
 static ULONG fileinfo(struct k_data *kd, UCHAR *filename, UCHAR *buf, int buflen, short *type, short mode) {
-    (void)kd; (void)filename; (void)buflen; (void)mode;
+    (void)kd;
+    (void)filename;
+    (void)buflen;
+    (void)mode;
     buf[0] = 0;
     *type = 1;
     return X_OK;
@@ -139,7 +144,9 @@ static int writefile(struct k_data *kd, UCHAR *s, int n) {
 }
 
 static int closefile(struct k_data *kd, UCHAR c, int mode) {
-    (void)kd; (void)c; (void)mode;
+    (void)kd;
+    (void)c;
+    (void)mode;
     return X_OK;
 }
 
@@ -149,36 +156,36 @@ uint32_t kermit_receive(uint32_t dest_addr, char *filename_out, uint32_t max_nam
     short r_slot;
 
     rx_start_ptr = (uint8_t *)(uintptr_t)dest_addr;
-    rx_cur_ptr   = rx_start_ptr;
+    rx_cur_ptr = rx_start_ptr;
     if (filename_out && max_name_len > 0) filename_out[0] = '\0';
 
-    rx_dot_accum = 0; 
-    rx_dot_col = 0; 
-    rx_aborted = false;    
+    rx_dot_accum = 0;
+    rx_dot_col = 0;
+    rx_aborted = false;
     memset(&k, 0, sizeof(k));
-    
+
     memset(&response, 0, sizeof(response));
 
     k.xfermode = 1;
-    k.remote   = 1;
-    k.binary   = 1;
-    k.parity   = 0;
-    k.bct      = 3;
-    k.ikeep    = 1;
+    k.remote = 1;
+    k.binary = 1;
+    k.parity = 0;
+    k.bct = 3;
+    k.ikeep = 1;
 
-    k.zinbuf   = i_buf;
-    k.zinlen   = OBUFLEN;
-    k.obuf     = o_buf;
-    k.obuflen  = OBUFLEN;
+    k.zinbuf = i_buf;
+    k.zinlen = OBUFLEN;
+    k.obuf = o_buf;
+    k.obuflen = OBUFLEN;
 
-    k.rxd      = readpkt;
-    k.txd      = tx_data;
-    k.ixd      = inchk;
-    k.openf    = openfile;
-    k.finfo    = fileinfo;
-    k.readf    = readfile;
-    k.writef   = writefile;
-    k.closef   = closefile;
+    k.rxd = readpkt;
+    k.txd = tx_data;
+    k.ixd = inchk;
+    k.openf = openfile;
+    k.finfo = fileinfo;
+    k.readf = readfile;
+    k.writef = writefile;
+    k.closef = closefile;
 
     mcBusywait(100000);
     status = kermit(K_INIT, &k, 0, 0, "", &response);
@@ -187,7 +194,7 @@ uint32_t kermit_receive(uint32_t dest_addr, char *filename_out, uint32_t max_nam
     }
 
     while (status != X_DONE) {
-        inbuf  = getrslot(&k, &r_slot);
+        inbuf = getrslot(&k, &r_slot);
         rx_len = k.rxd(&k, inbuf, P_PKTLEN);
 
         if (rx_len < 1) {
@@ -215,7 +222,10 @@ static void save_buffer_to_sd(const char *raw_name, uint32_t addr, uint32_t len)
     int j = 1;
     for (int i = 0; raw_name[i] != '\0' && j < 30; i++) {
         char c = raw_name[i];
-        if (c == '/' || c == '\\') { j = 1; continue; } /* Strip host directory path */
+        if (c == '/' || c == '\\') {
+            j = 1;
+            continue;
+        } /* Strip host directory path */
         path[j++] = (char)toupper((unsigned char)c);
     }
     path[j] = '\0';
@@ -242,18 +252,24 @@ static void save_buffer_to_sd(const char *raw_name, uint32_t addr, uint32_t len)
 }
 
 static bool parse_rx_addr(const char *s, uint32_t *out) {
-    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
-    else if (s[0] == '$') s++;
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
+        s += 2;
+    else if (s[0] == '$')
+        s++;
     if (*s == '\0') return false;
 
     uint32_t val = 0;
     while (*s != '\0' && *s != ' ' && *s != '\t') {
         char c = *s++;
         uint32_t nib;
-        if (c >= '0' && c <= '9') nib = (uint32_t)(c - '0');
-        else if (c >= 'a' && c <= 'f') nib = (uint32_t)(c - 'a' + 10);
-        else if (c >= 'A' && c <= 'F') nib = (uint32_t)(c - 'A' + 10);
-        else return false;
+        if (c >= '0' && c <= '9')
+            nib = (uint32_t)(c - '0');
+        else if (c >= 'a' && c <= 'f')
+            nib = (uint32_t)(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F')
+            nib = (uint32_t)(c - 'A' + 10);
+        else
+            return false;
         val = (val << 4) | nib;
     }
     *out = val;
@@ -262,7 +278,8 @@ static bool parse_rx_addr(const char *s, uint32_t *out) {
 
 void cmd_rx(char *args, bool auto_save_sd) {
     uint32_t addr = 0x00080000UL;
-    while (*args == ' ' || *args == '\t') args++;
+    while (*args == ' ' || *args == '\t')
+        args++;
     if (*args != '\0') {
         if (!parse_rx_addr(args, &addr)) {
             e68Println("Usage: rx [addr]  or  rxs [addr]");

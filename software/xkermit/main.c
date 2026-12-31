@@ -53,16 +53,16 @@ int kmain(void) {
         if (ch == 'q' || ch == 'Q' || ch == 0x1B) {
             break;
         } else if (ch == 'g' || ch == 'G') {
-                mcPrint("Destination folder (default /): ");
-                char dir[64];
-                read_line(dir, sizeof(dir));
-                if (dir[0] == '\0') {
-                    strcpy(dir, "/");
-                } else if (dir[0] != '/') {
-                    char tmp[64];
-                    snprintf(tmp, sizeof(tmp), "/%s", dir);
-                    strcpy(dir, tmp);
-                }
+            mcPrint("Destination folder (default /): ");
+            char dir[64];
+            read_line(dir, sizeof(dir));
+            if (dir[0] == '\0') {
+                strcpy(dir, "/");
+            } else if (dir[0] != '/') {
+                char tmp[64];
+                snprintf(tmp, sizeof(tmp), "/%s", dir);
+                strcpy(dir, tmp);
+            }
             rom->tui_init();
             (void)rom->kermit_get(dir);
             rom->tui_shutdown();

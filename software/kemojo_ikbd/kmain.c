@@ -23,17 +23,17 @@ extern uint8_t tsr_efp_println[];
 extern uint8_t tsr_trap15_hook[];
 
 #define VDB_XOSERA_BASE_ADDR 0x0000117CUL
-#define VEC_TRAP15_ADDR      0x000000BCUL
+#define VEC_TRAP15_ADDR 0x000000BCUL
 
-#define TSR_RESERVE_SZ       0x1000
-#define STAGING_ADDR         ((uint32_t)ROSCO_STAGE_ADDR)
+#define TSR_RESERVE_SZ 0x1000
+#define STAGING_ADDR ((uint32_t)ROSCO_STAGE_ADDR)
 
-#define ROM_EMUTOS_ADDR      0x00E10000UL
-#define ROM_MEMMON_ADDR      0x00E50000UL
-#define ROM_MEMMON_MAGIC     0x4D454D30UL  /* "MEM0" at 0x00E50004 */
+#define ROM_EMUTOS_ADDR 0x00E10000UL
+#define ROM_MEMMON_ADDR 0x00E50000UL
+#define ROM_MEMMON_MAGIC 0x4D454D30UL /* "MEM0" at 0x00E50004 */
 
-#define ROM_XTUI_ADDR        0x00E70000UL
-#define ROM_XTUI_MAGIC       0x58545549UL  /* "XTUI" at 0x00E70004 */
+#define ROM_XTUI_ADDR 0x00E70000UL
+#define ROM_XTUI_MAGIC 0x58545549UL /* "XTUI" at 0x00E70004 */
 
 typedef void (*tsr_entry_fn)(void);
 
@@ -60,46 +60,46 @@ static void print_hex32(uint32_t v) {
 
 static uint32_t detect_ram_top(void) {
     uint32_t sp;
-    __asm__ volatile ("move.l %%sp, %0" : "=r"(sp));
+    __asm__ volatile("move.l %%sp, %0" : "=r"(sp));
     return (sp + 0xFFFFUL) & ~0xFFFFUL;
 }
 
 static uint32_t get_vbr_safe(void) {
     uint32_t vbr = 0;
-    __asm__ volatile (
-        "move.l  0x00000010, %%a0\n\t"
-        "lea     1f(%%pc), %%a1\n\t"
-        "move.l  %%a1, 0x00000010\n\t"
-        "move.l  %%sp, %%a1\n\t"
-        ".word   0x4E7A, 0x0801\n\t"        /* movec %vbr, %d0 (traps to 1f on 68000) */
-        "move.l  %%d0, %0\n\t"
-        "1:\n\t"
-        "move.l  %%a1, %%sp\n\t"
-        "move.l  %%a0, 0x00000010\n\t"
-        : "+r"(vbr) : : "d0", "a0", "a1", "cc", "memory"
-    );
+    __asm__ volatile("move.l  0x00000010, %%a0\n\t"
+                     "lea     1f(%%pc), %%a1\n\t"
+                     "move.l  %%a1, 0x00000010\n\t"
+                     "move.l  %%sp, %%a1\n\t"
+                     ".word   0x4E7A, 0x0801\n\t" /* movec %vbr, %d0 (traps to 1f on 68000) */
+                     "move.l  %%d0, %0\n\t"
+                     "1:\n\t"
+                     "move.l  %%a1, %%sp\n\t"
+                     "move.l  %%a0, 0x00000010\n\t"
+                     : "+r"(vbr)
+                     :
+                     : "d0", "a0", "a1", "cc", "memory");
     return vbr;
 }
 
 /* Safely flush instruction cache on 68020/68030; harmless no-op on 68000/68010 */
 static void flush_icache_safe(void) {
-    __asm__ volatile (
-        "move.l  0x00000010, %%a0\n\t"      /* Save Illegal Instruction vector (#4) */
-        "lea     1f(%%pc), %%a1\n\t"
-        "move.l  %%a1, 0x00000010\n\t"      /* Point vector #4 to fallback */
-        "move.l  %%sp, %%a1\n\t"            /* Save SP before potential exception frame */
-        ".word   0x4E7A, 0x0002\n\t"        /* movec %cacr, %d0 (traps to 1f on 68000) */
-        "ori.l   #0x0008, %%d0\n\t"         /* Set CI (Clear Instruction Cache) */
-        ".word   0x4E7B, 0x0002\n\t"        /* movec %d0, %cacr */
-        "1:\n\t"
-        "move.l  %%a1, %%sp\n\t"            /* Restore SP (discards 68000 exception frame) */
-        "move.l  %%a0, 0x00000010\n\t"      /* Restore original vector #4 */
-        : : : "d0", "a0", "a1", "cc", "memory"
-    );
+    __asm__ volatile("move.l  0x00000010, %%a0\n\t" /* Save Illegal Instruction vector (#4) */
+                     "lea     1f(%%pc), %%a1\n\t"
+                     "move.l  %%a1, 0x00000010\n\t" /* Point vector #4 to fallback */
+                     "move.l  %%sp, %%a1\n\t"       /* Save SP before potential exception frame */
+                     ".word   0x4E7A, 0x0002\n\t"   /* movec %cacr, %d0 (traps to 1f on 68000) */
+                     "ori.l   #0x0008, %%d0\n\t"    /* Set CI (Clear Instruction Cache) */
+                     ".word   0x4E7B, 0x0002\n\t"   /* movec %d0, %cacr */
+                     "1:\n\t"
+                     "move.l  %%a1, %%sp\n\t"       /* Restore SP (discards 68000 exception frame) */
+                     "move.l  %%a0, 0x00000010\n\t" /* Restore original vector #4 */
+                     :
+                     :
+                     : "d0", "a0", "a1", "cc", "memory");
 }
 
 static void init_duart_channel_a_115200(void) {
-    volatile uint8_t * const duart = (volatile uint8_t *)0x00F00000UL;
+    volatile uint8_t *const duart = (volatile uint8_t *)0x00F00000UL;
     duart[0x05] = 0x20; /* CRA: Reset receiver */
     duart[0x05] = 0x30; /* CRA: Reset transmitter */
     duart[0x05] = 0x10; /* CRA: Reset MR pointer to MR1A */
@@ -111,29 +111,29 @@ static void init_duart_channel_a_115200(void) {
 }
 
 static bool jump_to_rom_if_valid(char sel) {
-        if (sel == 'R') {
-            uint32_t magic = *(volatile uint32_t *)(ROM_MEMMON_ADDR + 4UL);
-            if (magic != ROM_MEMMON_MAGIC) {
-                mcPrintln("ERROR: Memmon not found at 0x00E50000 (missing MEM0 magic)!");
-                return false;
-            }
-            mcPrintln("Jumping to ROM Memmon at 0x00E50000...\r\n");
-            flush_icache_safe();
-            ((void (*)(void))ROM_MEMMON_ADDR)();
-            return true;
+    if (sel == 'R') {
+        uint32_t magic = *(volatile uint32_t *)(ROM_MEMMON_ADDR + 4UL);
+        if (magic != ROM_MEMMON_MAGIC) {
+            mcPrintln("ERROR: Memmon not found at 0x00E50000 (missing MEM0 magic)!");
+            return false;
         }
+        mcPrintln("Jumping to ROM Memmon at 0x00E50000...\r\n");
+        flush_icache_safe();
+        ((void (*)(void))ROM_MEMMON_ADDR)();
+        return true;
+    }
 
-	if (sel == 'X') {
-	    uint32_t magic = *(volatile uint32_t *)(ROM_XTUI_ADDR + 4UL);
-	    if (magic != ROM_XTUI_MAGIC) {
-	        mcPrintln("ERROR: xtui not found at 0x00E70000 (missing XTUI magic)!");
-	        return false;
-	    }
-	    mcPrintln("Jumping to ROM xtui at 0x00E70000...\r\n");
-	    flush_icache_safe();
-	    ((void (*)(void))ROM_XTUI_ADDR)();
-	    return true;
-	}
+    if (sel == 'X') {
+        uint32_t magic = *(volatile uint32_t *)(ROM_XTUI_ADDR + 4UL);
+        if (magic != ROM_XTUI_MAGIC) {
+            mcPrintln("ERROR: xtui not found at 0x00E70000 (missing XTUI magic)!");
+            return false;
+        }
+        mcPrintln("Jumping to ROM xtui at 0x00E70000...\r\n");
+        flush_icache_safe();
+        ((void (*)(void))ROM_XTUI_ADDR)();
+        return true;
+    }
 
     if (sel == 'E') {
         uint32_t first_long = *(volatile uint32_t *)ROM_EMUTOS_ADDR;
@@ -153,7 +153,7 @@ static bool jump_to_rom_if_valid(char sel) {
 /* Chain-load a binary (/SHELL.BIN or /MEMMON.BIN) from SD card into _LOAD_ADDRESS */
 static void chain_load_binary(uint32_t tsr_base, const char *path) {
     mcPrint("Initializing SD card to chain-load ");
-    mcPrint((char*)path);
+    mcPrint((char *)path);
     mcPrintln("...");
 
     if (!SD_FAT_initialize()) {
@@ -164,7 +164,7 @@ static void chain_load_binary(uint32_t tsr_base, const char *path) {
     FL_FILE *f = fl_fopen(path, "r");
     if (!f) {
         mcPrint("ERROR: ");
-        mcPrint((char*)path);
+        mcPrint((char *)path);
         mcPrintln(" not found on SD card!");
         return;
     }
@@ -179,7 +179,7 @@ static void chain_load_binary(uint32_t tsr_base, const char *path) {
     fl_fclose(f);
 
     mcPrint("Loaded ");
-    mcPrint((char*)path);
+    mcPrint((char *)path);
     mcPrint(" (0x");
     print_hex32(total);
     mcPrintln(" bytes). Launching...\r\n");
@@ -204,17 +204,17 @@ static void chain_load_binary(uint32_t tsr_base, const char *path) {
         0x4EF9, 0x0000, 0x0000  /* 29: jmp     _LOAD_ADDRESS        (patched) */
     };
 
-    uint32_t load_addr   = (uint32_t)(uintptr_t)_LOAD_ADDRESS;
+    uint32_t load_addr = (uint32_t)(uintptr_t)_LOAD_ADDRESS;
     uint32_t total_longs = (total + 3) / 4;
-    uint16_t *tramp_dst  = (uint16_t *)(uintptr_t)(tsr_base + 0x800);
+    uint16_t *tramp_dst = (uint16_t *)(uintptr_t)(tsr_base + 0x800);
 
     memcpy(tramp_dst, trampoline, sizeof(trampoline));
-    tramp_dst[1]  = (uint16_t)(load_addr >> 16);
-    tramp_dst[2]  = (uint16_t)(load_addr & 0xFFFF);
-    tramp_dst[4]  = (uint16_t)(STAGING_ADDR >> 16);
-    tramp_dst[5]  = (uint16_t)(STAGING_ADDR & 0xFFFF);
-    tramp_dst[7]  = (uint16_t)(total_longs >> 16);
-    tramp_dst[8]  = (uint16_t)(total_longs & 0xFFFF);
+    tramp_dst[1] = (uint16_t)(load_addr >> 16);
+    tramp_dst[2] = (uint16_t)(load_addr & 0xFFFF);
+    tramp_dst[4] = (uint16_t)(STAGING_ADDR >> 16);
+    tramp_dst[5] = (uint16_t)(STAGING_ADDR & 0xFFFF);
+    tramp_dst[7] = (uint16_t)(total_longs >> 16);
+    tramp_dst[8] = (uint16_t)(total_longs & 0xFFFF);
     tramp_dst[30] = (uint16_t)(load_addr >> 16);
     tramp_dst[31] = (uint16_t)(load_addr & 0xFFFF);
 
@@ -237,18 +237,18 @@ static void apply_xosera_text_mode(char mode) {
 
     xv_prep();
 
-    bool wide  = (mode == '2' || mode == '4');
+    bool wide = (mode == '2' || mode == '4');
     bool dense = (mode == '3' || mode == '4');
 
-    uint8_t  cfg   = wide ? XINIT_CONFIG_848x480 : XINIT_CONFIG_640x480;
+    uint8_t cfg = wide ? XINIT_CONFIG_848x480 : XINIT_CONFIG_640x480;
     uint16_t width = wide ? 848 : 640;
-    uint16_t cols  = width / 8;
+    uint16_t cols = width / 8;
 
     bool ok = xosera_init(cfg);
     if (!ok || xosera_vid_width() != width) {
         xosera_init(XINIT_CONFIG_640x480);
         width = 640;
-        cols  = 80;
+        cols = 80;
     }
 
     xreg_setw(PA_LINE_LEN, cols);
@@ -262,7 +262,7 @@ static void apply_xosera_text_mode(char mode) {
 
 static void select_xosera_mode_at_boot(boot_nvram_cfg_t *cfg) {
     char def_mode = cfg->vid_mode;
-    char def_str[2] = { def_mode, '\0' };
+    char def_str[2] = {def_mode, '\0'};
 
     mcPrintln("");
     mcPrint("Select Xosera Display Mode (auto-booting [");
@@ -284,7 +284,7 @@ static void select_xosera_mode_at_boot(boot_nvram_cfg_t *cfg) {
             if (c >= '0' && c <= '4') {
                 choice = c;
                 changed = (choice != def_mode);
-                char echo[2] = { c, '\0' };
+                char echo[2] = {c, '\0'};
                 mcPrintln(echo);
                 break;
             } else if (c == '\r' || c == '\n') {
@@ -305,7 +305,7 @@ static void select_xosera_mode_at_boot(boot_nvram_cfg_t *cfg) {
 
 static char select_boot_program(boot_nvram_cfg_t *cfg) {
     char def_sel = cfg->boot_sel;
-    char def_str[2] = { def_sel, '\0' };
+    char def_str[2] = {def_sel, '\0'};
 
     mcPrintln("");
     mcPrint("Select Boot Program (auto-booting [");
@@ -327,13 +327,40 @@ static char select_boot_program(boot_nvram_cfg_t *cfg) {
     for (int i = 0; i < 200; i++) {
         if (mcCheckchar()) {
             char c = mcReadchar();
-            if (c == 'm' || c == 'M')      { sel = 'M'; changed = (sel != def_sel); mcPrintln("M"); break; }
-            else if (c == 'r' || c == 'R') { sel = 'R'; changed = (sel != def_sel); mcPrintln("R"); break; }
-	    else if (c == 'x' || c == 'X') { sel = 'X'; changed = (sel != def_sel); mcPrintln("X"); break; }
-            else if (c == 'e' || c == 'E') { sel = 'E'; changed = (sel != def_sel); mcPrintln("E"); break; }
-            else if (c == 'c' || c == 'C') { sel = 'C'; changed = (sel != def_sel); mcPrintln("C"); break; }
-            else if (c == 's' || c == 'S') { sel = 'S'; changed = (sel != def_sel); mcPrintln("S"); break; }
-            else if (c == '\r' || c == '\n') { mcPrintln(def_str); break; }
+            if (c == 'm' || c == 'M') {
+                sel = 'M';
+                changed = (sel != def_sel);
+                mcPrintln("M");
+                break;
+            } else if (c == 'r' || c == 'R') {
+                sel = 'R';
+                changed = (sel != def_sel);
+                mcPrintln("R");
+                break;
+            } else if (c == 'x' || c == 'X') {
+                sel = 'X';
+                changed = (sel != def_sel);
+                mcPrintln("X");
+                break;
+            } else if (c == 'e' || c == 'E') {
+                sel = 'E';
+                changed = (sel != def_sel);
+                mcPrintln("E");
+                break;
+            } else if (c == 'c' || c == 'C') {
+                sel = 'C';
+                changed = (sel != def_sel);
+                mcPrintln("C");
+                break;
+            } else if (c == 's' || c == 'S') {
+                sel = 'S';
+                changed = (sel != def_sel);
+                mcPrintln("S");
+                break;
+            } else if (c == '\r' || c == '\n') {
+                mcPrintln(def_str);
+                break;
+            }
         }
         mcBusywait(10000);
     }
@@ -367,10 +394,10 @@ static void apply_console_mode(uint32_t tsr_base, char con_mode) {
         *(uint32_t *)(st + 72) = (uint32_t)(uintptr_t)_EFP_PRINTCHAR;
         *(uint32_t *)(st + 76) = *vec_t15;
 
-        _EFP_PRINT     = (void (*)(void))(uintptr_t)(tsr_base + (uint32_t)(tsr_efp_print - tsr_blob_start));
-        _EFP_PRINTLN   = (void (*)(void))(uintptr_t)(tsr_base + (uint32_t)(tsr_efp_println - tsr_blob_start));
+        _EFP_PRINT = (void (*)(void))(uintptr_t)(tsr_base + (uint32_t)(tsr_efp_print - tsr_blob_start));
+        _EFP_PRINTLN = (void (*)(void))(uintptr_t)(tsr_base + (uint32_t)(tsr_efp_println - tsr_blob_start));
         _EFP_PRINTCHAR = (void (*)(void))(uintptr_t)(tsr_base + (uint32_t)(tsr_efp_printchar - tsr_blob_start));
-        *vec_t15       = tsr_base + (uint32_t)(tsr_trap15_hook - tsr_blob_start);
+        *vec_t15 = tsr_base + (uint32_t)(tsr_trap15_hook - tsr_blob_start);
         flush_icache_safe();
 
         mcPrintln("Console routed to DUART Channel A (Serial).");
@@ -387,7 +414,7 @@ static void select_console_at_boot(uint32_t tsr_base, boot_nvram_cfg_t *cfg) {
     }
 
     char def_con = cfg->con_mode;
-    char def_str[2] = { def_con, '\0' };
+    char def_str[2] = {def_con, '\0'};
 
     mcPrintln("");
     mcPrint("Select Console Output (auto-booting [");
@@ -404,10 +431,28 @@ static void select_console_at_boot(uint32_t tsr_base, boot_nvram_cfg_t *cfg) {
     for (int i = 0; i < 200; i++) {
         if (mcCheckchar()) {
             char c = mcReadchar();
-            if (c == 'a' || c == 'A') { choice = 'A'; changed = (choice != def_con); mcPrintln("A"); break; }
-            if (c == 'v' || c == 'V') { choice = 'V'; changed = (choice != def_con); mcPrintln("V"); break; }
-            if (c == 's' || c == 'S') { choice = 'S'; changed = (choice != def_con); mcPrintln("S"); break; }
-            if (c == '\r' || c == '\n') { mcPrintln(def_str); break; }
+            if (c == 'a' || c == 'A') {
+                choice = 'A';
+                changed = (choice != def_con);
+                mcPrintln("A");
+                break;
+            }
+            if (c == 'v' || c == 'V') {
+                choice = 'V';
+                changed = (choice != def_con);
+                mcPrintln("V");
+                break;
+            }
+            if (c == 's' || c == 'S') {
+                choice = 'S';
+                changed = (choice != def_con);
+                mcPrintln("S");
+                break;
+            }
+            if (c == '\r' || c == '\n') {
+                mcPrintln(def_str);
+                break;
+            }
         }
         mcBusywait(10000);
     }
@@ -425,18 +470,18 @@ void kmain(void) {
     mcPrintln(" rosco_m68k Kemojo IKBD + RTC IRQ2 TSR    ");
     mcPrintln("==========================================");
 
-    uint32_t cur_recv  = (uint32_t)(uintptr_t)_EFP_INPUTCHAR;
+    uint32_t cur_recv = (uint32_t)(uintptr_t)_EFP_INPUTCHAR;
     uint32_t blob_size = (uint32_t)(tsr_blob_end - tsr_blob_start);
     uint32_t state_off = (uint32_t)(tsr_state_area - tsr_blob_start);
-    uint32_t ram_top   = detect_ram_top();
-    uint32_t guard_sz  = (ram_top > 0x00100000UL) ? 0x10000UL : 0x4000UL;
-    uint32_t tsr_base  = ram_top - guard_sz - TSR_RESERVE_SZ;
+    uint32_t ram_top = detect_ram_top();
+    uint32_t guard_sz = (ram_top > 0x00100000UL) ? 0x10000UL : 0x4000UL;
+    uint32_t tsr_base = ram_top - guard_sz - TSR_RESERVE_SZ;
 
     /* Quiesce hardware state that survives a warm reset (XR68C681 has no reset pin) */
-    __asm__ volatile ("move.w #0x2200, %sr");  /* Mask Level 1..2 IRQs during init */
-    *(volatile uint8_t *)0x00F0000BUL = 0x00;  /* DUART_IMR  = 0: disable all DUART IRQs */
-    *(volatile uint8_t *)0x00F0001BUL = 0x00;  /* DUART_OPCR = 0: OP0..OP7 GPIO outputs */
-    *(volatile uint8_t *)0x00F0001FUL = 0x08;  /* DUART_OPR_CLR: Red LED OFF */
+    __asm__ volatile("move.w #0x2200, %sr");  /* Mask Level 1..2 IRQs during init */
+    *(volatile uint8_t *)0x00F0000BUL = 0x00; /* DUART_IMR  = 0: disable all DUART IRQs */
+    *(volatile uint8_t *)0x00F0001BUL = 0x00; /* DUART_OPCR = 0: OP0..OP7 GPIO outputs */
+    *(volatile uint8_t *)0x00F0001FUL = 0x08; /* DUART_OPR_CLR: Red LED OFF */
 
     rdelay_calibrate();
 
@@ -456,21 +501,21 @@ void kmain(void) {
         flush_icache_safe();
 
         uint32_t off_check = (uint32_t)(tsr_efp_checkinput - tsr_blob_start);
-        uint32_t off_recv  = (uint32_t)(tsr_efp_recvchar - tsr_blob_start);
-        uint32_t off_irq2  = (uint32_t)(tsr_irq2_isr - tsr_blob_start);
-        uint32_t off_irq3  = (uint32_t)(tsr_irq3_hook - tsr_blob_start);
+        uint32_t off_recv = (uint32_t)(tsr_efp_recvchar - tsr_blob_start);
+        uint32_t off_irq2 = (uint32_t)(tsr_irq2_isr - tsr_blob_start);
+        uint32_t off_irq3 = (uint32_t)(tsr_irq3_hook - tsr_blob_start);
 
-        tsr_entry_fn relocated_init  = (tsr_entry_fn)(uintptr_t)(tsr_base + 0);
+        tsr_entry_fn relocated_init = (tsr_entry_fn)(uintptr_t)(tsr_base + 0);
         tsr_entry_fn relocated_check = (tsr_entry_fn)(uintptr_t)(tsr_base + off_check);
-        tsr_entry_fn relocated_recv  = (tsr_entry_fn)(uintptr_t)(tsr_base + off_recv);
+        tsr_entry_fn relocated_recv = (tsr_entry_fn)(uintptr_t)(tsr_base + off_recv);
 
         relocated_init();
 
         /* Patch both legacy and FW 2.42 console input vectors */
         _EFP_CHECKINPUT = relocated_check;
-        _EFP_RECVCHAR   = relocated_recv;
-        _EFP_CHECKCHAR  = relocated_check;
-        _EFP_INPUTCHAR  = relocated_recv;
+        _EFP_RECVCHAR = relocated_recv;
+        _EFP_CHECKCHAR = relocated_check;
+        _EFP_INPUTCHAR = relocated_recv;
 
         /* Hook Level 2 (RTC IRQ2) and chain the active 100Hz DUART timer vector */
         uint32_t vbr = get_vbr_safe();
@@ -479,23 +524,23 @@ void kmain(void) {
             duart_vec = 27; /* Autovector fallback if IVR uninitialized */
         }
 
-        volatile uint32_t *vec24    = (volatile uint32_t *)(uintptr_t)(vbr + 24UL * 4UL);
-        volatile uint32_t *vec26    = (volatile uint32_t *)(uintptr_t)(vbr + 26UL * 4UL);
+        volatile uint32_t *vec24 = (volatile uint32_t *)(uintptr_t)(vbr + 24UL * 4UL);
+        volatile uint32_t *vec26 = (volatile uint32_t *)(uintptr_t)(vbr + 26UL * 4UL);
         volatile uint32_t *vec_tick = (volatile uint32_t *)(uintptr_t)(vbr + (uint32_t)duart_vec * 4UL);
 
         uint8_t *st = (uint8_t *)(uintptr_t)(tsr_base + state_off);
         *(uint32_t *)(st + 16) = *vec_tick; /* Save original ROM 100Hz handler */
 
-        *vec24    = tsr_base + off_irq2;
-        *vec26    = tsr_base + off_irq2;
+        *vec24 = tsr_base + off_irq2;
+        *vec26 = tsr_base + off_irq2;
         *vec_tick = tsr_base + off_irq3;
         flush_icache_safe();
 
         /* Set CPU SR IPL mask to 1 so IRQ2 (RTC) and IRQ3 (100Hz) are active */
         uint16_t sr = 0;
-        __asm__ volatile ("move.w %%sr, %0" : "=d"(sr));
+        __asm__ volatile("move.w %%sr, %0" : "=d"(sr));
         sr = (uint16_t)((sr & 0xF8FFU) | 0x0100U);
-        __asm__ volatile ("move.w %0, %%sr" : : "d"(sr) : "cc");
+        __asm__ volatile("move.w %0, %%sr" : : "d"(sr) : "cc");
 
         mcPrint("Installed TSR at: 0x");
         print_hex32(tsr_base);
@@ -519,8 +564,10 @@ void kmain(void) {
     }
 
     const char *boot_path = "/SHELL.BIN";
-    if (boot_sel == 'M') boot_path = "/MEMMON.BIN";
-    else if (boot_sel == 'C' && boot_cfg.custom_bin[0] != '\0') boot_path = boot_cfg.custom_bin;
+    if (boot_sel == 'M')
+        boot_path = "/MEMMON.BIN";
+    else if (boot_sel == 'C' && boot_cfg.custom_bin[0] != '\0')
+        boot_path = boot_cfg.custom_bin;
 
     chain_load_binary(tsr_base, boot_path);
 }

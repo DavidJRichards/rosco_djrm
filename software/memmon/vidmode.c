@@ -16,11 +16,11 @@ static void apply_mode(char mode) {
 
     xv_prep();
 
-    bool wide  = (mode == '2' || mode == '4');
+    bool wide = (mode == '2' || mode == '4');
     bool dense = (mode == '3' || mode == '4');
 
-    uint8_t  target_cfg = wide ? XINIT_CONFIG_848x480 : XINIT_CONFIG_640x480;
-    uint16_t target_w   = wide ? 848 : 640;
+    uint8_t target_cfg = wide ? XINIT_CONFIG_848x480 : XINIT_CONFIG_640x480;
+    uint16_t target_w = wide ? 848 : 640;
 
     if (xosera_vid_width() != target_w) {
         xosera_init(target_cfg);
@@ -44,7 +44,8 @@ static void apply_mode(char mode) {
 }
 
 void cmd_mode(char *args) {
-    while (*args == ' ' || *args == '\t') args++;
+    while (*args == ' ' || *args == '\t')
+        args++;
 
     char choice = *args;
     if (choice >= '1' && choice <= '4') {

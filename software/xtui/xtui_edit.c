@@ -7,8 +7,8 @@
 
 #define EDIT_MAX_LINES 512
 
-static uint8_t  edit_buf[XTUI_EDIT_MAX_BYTES];
-static uint8_t  io_buf[XTUI_EDIT_MAX_BYTES];
+static uint8_t edit_buf[XTUI_EDIT_MAX_BYTES];
+static uint8_t io_buf[XTUI_EDIT_MAX_BYTES];
 static uint32_t line_starts[EDIT_MAX_LINES];
 
 static FILE *open_edit_file(const char *full_path, const char *mode) {
@@ -20,13 +20,15 @@ static FILE *open_edit_file(const char *full_path, const char *mode) {
 }
 
 static void edit_memmove(void *dst, const void *src, size_t n) {
-    uint8_t       *d = (uint8_t *)dst;
+    uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
     if (d == s || n == 0) return;
     if (d < s) {
-        for (size_t i = 0; i < n; i++) d[i] = s[i];
+        for (size_t i = 0; i < n; i++)
+            d[i] = s[i];
     } else {
-        for (size_t i = n; i > 0; i--) d[i - 1] = s[i - 1];
+        for (size_t i = n; i > 0; i--)
+            d[i - 1] = s[i - 1];
     }
 }
 
@@ -36,13 +38,13 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
         return false;
     }
 
-    uint32_t raw_len  = 0;
-    bool     use_crlf = false;
-    bool     any_saved = false;
+    uint32_t raw_len = 0;
+    bool use_crlf = false;
+    bool any_saved = false;
 
     memset(edit_buf, 0, sizeof(edit_buf));
     xtui_clear(XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLACK));
-        
+
     FILE *f = open_edit_file(full_path, "rb");
     if (f) {
         int n = fl_fread(io_buf, 1, XTUI_EDIT_MAX_BYTES - 2U, f);
@@ -68,24 +70,24 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
         }
     }
 
-    uint8_t cols  = xtui_cols();
-    uint8_t rows  = xtui_rows();
-    int     vis_h = (int)rows - 4;
-    int     vis_w = (int)cols - 2;
+    uint8_t cols = xtui_cols();
+    uint8_t rows = xtui_rows();
+    int vis_h = (int)rows - 4;
+    int vis_w = (int)cols - 2;
     if (vis_h < 4) vis_h = 4;
     if (vis_w < 10) vis_w = 10;
 
-    uint32_t cur      = 0;
-    int      top_line = 0;
-    int      left_col = 0;
-    bool     modified = false;
+    uint32_t cur = 0;
+    int top_line = 0;
+    int left_col = 0;
+    bool modified = false;
 
-    uint8_t bar_top  = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_CYAN);
-    uint8_t bar_bot  = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_CYAN);
+    uint8_t bar_top = XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN);
+    uint8_t bar_bot = XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_CYAN);
     uint8_t key_attr = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_CYAN);
     uint8_t box_attr = XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_BLACK);
-    uint8_t txt_attr = XTUI_ATTR(XTUI_COL_WHITE,  XTUI_COL_BLACK);
-    uint8_t cur_attr = XTUI_ATTR(XTUI_COL_BLACK,  XTUI_COL_GREEN);
+    uint8_t txt_attr = XTUI_ATTR(XTUI_COL_WHITE, XTUI_COL_BLACK);
+    uint8_t cur_attr = XTUI_ATTR(XTUI_COL_BLACK, XTUI_COL_GREEN);
 
     while (true) {
         int cur_line = 0, cur_col = 0, total_lines = 1;
@@ -94,7 +96,7 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
         for (uint32_t i = 0; i < len; i++) {
             if (i == cur) {
                 cur_line = total_lines - 1;
-                cur_col  = (int)(i - line_starts[cur_line]);
+                cur_col = (int)(i - line_starts[cur_line]);
             }
             if (edit_buf[i] == '\n') {
                 if (total_lines < EDIT_MAX_LINES) {
@@ -118,20 +120,20 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
         if (left_col < 0) left_col = 0;
 
         xtui_fill_rect(0, 0, cols, 1, ' ', bar_top);
-	xtui_fill_rect(0, 0, cols, 1, ' ', bar_top);
-	xtui_puts(1,  0, "XTUI EDITOR   ", bar_top);
-	xtui_puts(15, 0, "Ctrl+S", key_attr);
-	xtui_puts(21, 0, " Save   ", bar_top);
-	xtui_puts(29, 0, "Esc", key_attr);
-	xtui_puts(32, 0, " Exit   ", bar_top);
-	xtui_puts(40, 0, "Arrows/Home/End/PgUp/PgDn", key_attr);
-	xtui_puts(65, 0, " Move", bar_top);
+        xtui_fill_rect(0, 0, cols, 1, ' ', bar_top);
+        xtui_puts(1, 0, "XTUI EDITOR   ", bar_top);
+        xtui_puts(15, 0, "Ctrl+S", key_attr);
+        xtui_puts(21, 0, " Save   ", bar_top);
+        xtui_puts(29, 0, "Esc", key_attr);
+        xtui_puts(32, 0, " Exit   ", bar_top);
+        xtui_puts(40, 0, "Arrows/Home/End/PgUp/PgDn", key_attr);
+        xtui_puts(65, 0, " Move", bar_top);
 
         xtui_draw_box(0, 1, cols, rows - 2, true, full_path, box_attr);
 
         for (int r = 0; r < vis_h; r++) {
             int lidx = top_line + r;
-            int sy   = 2 + r;
+            int sy = 2 + r;
             xtui_fill_rect(1, sy, vis_w, 1, ' ', txt_attr);
             if (lidx < total_lines && lidx < EDIT_MAX_LINES) {
                 uint32_t p = line_starts[lidx];
@@ -149,21 +151,18 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
 
         int scr_cx = 1 + (cur_col - left_col);
         int scr_cy = 2 + (cur_line - top_line);
-        char under = (cur < len && edit_buf[cur] != '\n' && edit_buf[cur] != '\t')
-                     ? (char)edit_buf[cur] : ' ';
+        char under = (cur < len && edit_buf[cur] != '\n' && edit_buf[cur] != '\t') ? (char)edit_buf[cur] : ' ';
         xtui_putc(scr_cx, scr_cy, under, cur_attr);
 
-	xtui_fill_rect(0, rows - 1, cols, 1, ' ', bar_bot);
-	char st[112];
-	int slen = snprintf(st, sizeof(st), "Line:%d/%d  Col:%d  Bytes:%lu/%d  ",
-	                    cur_line + 1, total_lines, cur_col + 1,
-	                    (unsigned long)len, XTUI_EDIT_MAX_BYTES - 2);
-	xtui_puts_clipped(1, rows - 1, cols - 2, st, bar_bot);
-	if (slen > 0 && 1 + slen < cols - 10) {
-	    xtui_puts(1 + slen, rows - 1,
-	              modified ? "MODIFIED" : "Saved",
-	              modified ? XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_CYAN) : bar_bot);
-	}
+        xtui_fill_rect(0, rows - 1, cols, 1, ' ', bar_bot);
+        char st[112];
+        int slen = snprintf(st, sizeof(st), "Line:%d/%d  Col:%d  Bytes:%lu/%d  ", cur_line + 1, total_lines,
+                            cur_col + 1, (unsigned long)len, XTUI_EDIT_MAX_BYTES - 2);
+        xtui_puts_clipped(1, rows - 1, cols - 2, st, bar_bot);
+        if (slen > 0 && 1 + slen < cols - 10) {
+            xtui_puts(1 + slen, rows - 1, modified ? "MODIFIED" : "Saved",
+                      modified ? XTUI_ATTR(XTUI_COL_YELLOW, XTUI_COL_CYAN) : bar_bot);
+        }
         xtui_refresh();
 
         xtui_event_t ev;
@@ -193,7 +192,8 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
             cur = line_starts[cur_line];
         } else if (ev.type == EV_KEY_END) {
             uint32_t p = line_starts[cur_line];
-            while (p < len && edit_buf[p] != '\n') p++;
+            while (p < len && edit_buf[p] != '\n')
+                p++;
             cur = p;
         } else if (ev.type == EV_KEY_UP || ev.type == EV_KEY_PGUP) {
             int step = (ev.type == EV_KEY_PGUP) ? vis_h : 1;
@@ -201,7 +201,10 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
             if (target_line < 0) target_line = 0;
             uint32_t p = line_starts[target_line];
             int c = 0;
-            while (p < len && edit_buf[p] != '\n' && c < cur_col) { p++; c++; }
+            while (p < len && edit_buf[p] != '\n' && c < cur_col) {
+                p++;
+                c++;
+            }
             cur = p;
         } else if (ev.type == EV_KEY_DOWN || ev.type == EV_KEY_PGDN) {
             int step = (ev.type == EV_KEY_PGDN) ? vis_h : 1;
@@ -210,7 +213,10 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
             if (target_line >= EDIT_MAX_LINES) target_line = EDIT_MAX_LINES - 1;
             uint32_t p = line_starts[target_line];
             int c = 0;
-            while (p < len && edit_buf[p] != '\n' && c < cur_col) { p++; c++; }
+            while (p < len && edit_buf[p] != '\n' && c < cur_col) {
+                p++;
+                c++;
+            }
             cur = p;
         } else if (ev.type == EV_KEY_ENTER) {
             if (len + 1U < XTUI_EDIT_MAX_BYTES - 2U) {
@@ -257,7 +263,7 @@ bool xtui_edit_file(const char *full_path, uint32_t file_size, uint32_t cluster,
                 int w = fl_fwrite(io_buf, 1, out_len, fout);
                 fl_fclose(fout);
                 if (w == (int)out_len) {
-                    modified  = false;
+                    modified = false;
                     any_saved = true;
                 } else {
                     xtui_message_box("Save Error", "Short write saving file:", full_path);

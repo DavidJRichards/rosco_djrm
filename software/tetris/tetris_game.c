@@ -2,58 +2,45 @@
 #include <string.h>
 
 /* 4x4 rotation states for pieces 1..7 (I, O, T, S, Z, J, L) */
-static const int8_t SHAPES[8][4][4][2] = {
-    { {{0,0},{0,0},{0,0},{0,0}}, {{0,0},{0,0},{0,0},{0,0}}, {{0,0},{0,0},{0,0},{0,0}}, {{0,0},{0,0},{0,0},{0,0}} },
-    /* PIECE_I */
-    {
-        {{0,1},{1,1},{2,1},{3,1}},
-        {{2,0},{2,1},{2,2},{2,3}},
-        {{0,2},{1,2},{2,2},{3,2}},
-        {{1,0},{1,1},{1,2},{1,3}}
-    },
-    /* PIECE_O */
-    {
-        {{1,0},{2,0},{1,1},{2,1}},
-        {{1,0},{2,0},{1,1},{2,1}},
-        {{1,0},{2,0},{1,1},{2,1}},
-        {{1,0},{2,0},{1,1},{2,1}}
-    },
-    /* PIECE_T */
-    {
-        {{1,0},{0,1},{1,1},{2,1}},
-        {{1,0},{1,1},{2,1},{1,2}},
-        {{0,1},{1,1},{2,1},{1,2}},
-        {{1,0},{0,1},{1,1},{1,2}}
-    },
-    /* PIECE_S */
-    {
-        {{1,0},{2,0},{0,1},{1,1}},
-        {{1,0},{1,1},{2,1},{2,2}},
-        {{1,1},{2,1},{0,2},{1,2}},
-        {{0,0},{0,1},{1,1},{1,2}}
-    },
-    /* PIECE_Z */
-    {
-        {{0,0},{1,0},{1,1},{2,1}},
-        {{2,0},{1,1},{2,1},{1,2}},
-        {{0,1},{1,1},{1,2},{2,2}},
-        {{1,0},{0,1},{1,1},{0,2}}
-    },
-    /* PIECE_J */
-    {
-        {{0,0},{0,1},{1,1},{2,1}},
-        {{1,0},{2,0},{1,1},{1,2}},
-        {{0,1},{1,1},{2,1},{2,2}},
-        {{1,0},{1,1},{0,2},{1,2}}
-    },
-    /* PIECE_L */
-    {
-        {{2,0},{0,1},{1,1},{2,1}},
-        {{1,0},{1,1},{1,2},{2,2}},
-        {{0,1},{1,1},{2,1},{0,2}},
-        {{0,0},{1,0},{1,1},{1,2}}
-    }
-};
+static const int8_t SHAPES[8][4][4][2] = {{{{0, 0}, {0, 0}, {0, 0}, {0, 0}},
+                                           {{0, 0}, {0, 0}, {0, 0}, {0, 0}},
+                                           {{0, 0}, {0, 0}, {0, 0}, {0, 0}},
+                                           {{0, 0}, {0, 0}, {0, 0}, {0, 0}}},
+                                          /* PIECE_I */
+                                          {{{0, 1}, {1, 1}, {2, 1}, {3, 1}},
+                                           {{2, 0}, {2, 1}, {2, 2}, {2, 3}},
+                                           {{0, 2}, {1, 2}, {2, 2}, {3, 2}},
+                                           {{1, 0}, {1, 1}, {1, 2}, {1, 3}}},
+                                          /* PIECE_O */
+                                          {{{1, 0}, {2, 0}, {1, 1}, {2, 1}},
+                                           {{1, 0}, {2, 0}, {1, 1}, {2, 1}},
+                                           {{1, 0}, {2, 0}, {1, 1}, {2, 1}},
+                                           {{1, 0}, {2, 0}, {1, 1}, {2, 1}}},
+                                          /* PIECE_T */
+                                          {{{1, 0}, {0, 1}, {1, 1}, {2, 1}},
+                                           {{1, 0}, {1, 1}, {2, 1}, {1, 2}},
+                                           {{0, 1}, {1, 1}, {2, 1}, {1, 2}},
+                                           {{1, 0}, {0, 1}, {1, 1}, {1, 2}}},
+                                          /* PIECE_S */
+                                          {{{1, 0}, {2, 0}, {0, 1}, {1, 1}},
+                                           {{1, 0}, {1, 1}, {2, 1}, {2, 2}},
+                                           {{1, 1}, {2, 1}, {0, 2}, {1, 2}},
+                                           {{0, 0}, {0, 1}, {1, 1}, {1, 2}}},
+                                          /* PIECE_Z */
+                                          {{{0, 0}, {1, 0}, {1, 1}, {2, 1}},
+                                           {{2, 0}, {1, 1}, {2, 1}, {1, 2}},
+                                           {{0, 1}, {1, 1}, {1, 2}, {2, 2}},
+                                           {{1, 0}, {0, 1}, {1, 1}, {0, 2}}},
+                                          /* PIECE_J */
+                                          {{{0, 0}, {0, 1}, {1, 1}, {2, 1}},
+                                           {{1, 0}, {2, 0}, {1, 1}, {1, 2}},
+                                           {{0, 1}, {1, 1}, {2, 1}, {2, 2}},
+                                           {{1, 0}, {1, 1}, {0, 2}, {1, 2}}},
+                                          /* PIECE_L */
+                                          {{{2, 0}, {0, 1}, {1, 1}, {2, 1}},
+                                           {{1, 0}, {1, 1}, {1, 2}, {2, 2}},
+                                           {{0, 1}, {1, 1}, {2, 1}, {0, 2}},
+                                           {{0, 0}, {1, 0}, {1, 1}, {1, 2}}}};
 
 void tetris_get_cells(piece_type_t type, int8_t rot, int8_t out_xy[4][2]) {
     uint8_t r = (uint8_t)rot & 3U;
@@ -117,14 +104,14 @@ static void update_ghost(tetris_t *g) {
 }
 
 static void spawn_piece(tetris_t *g, piece_type_t type) {
-    g->cur_type   = type;
-    g->cur_rot    = 0;
-    g->cur_x      = 3;
-    g->cur_y      = 0;
+    g->cur_type = type;
+    g->cur_rot = 0;
+    g->cur_x = 3;
+    g->cur_y = 0;
     g->lock_timer = 0;
     g->drop_timer = 0;
     g->dirty_board = true;
-    g->dirty_hud   = true;
+    g->dirty_hud = true;
 
     if (!fits(g, g->cur_type, g->cur_rot, g->cur_x, g->cur_y)) {
         g->game_over = true;
@@ -154,8 +141,8 @@ static void lock_and_clear(tetris_t *g) {
             }
         }
         if (full) {
-		g->last_clear_row    = (int8_t)y;
-		g->clear_flash_timer = 10;
+            g->last_clear_row = (int8_t)y;
+            g->clear_flash_timer = 10;
             cleared++;
             for (int yy = y; yy > 0; yy--) {
                 memcpy(g->board[yy], g->board[yy - 1], BOARD_W);
@@ -166,7 +153,7 @@ static void lock_and_clear(tetris_t *g) {
     }
 
     if (cleared > 0) {
-        static const uint16_t line_pts[5] = { 0, 100, 300, 500, 800 };
+        static const uint16_t line_pts[5] = {0, 100, 300, 500, 800};
         g->score += (uint32_t)line_pts[cleared] * (uint32_t)g->level;
         g->lines = (uint16_t)(g->lines + cleared);
         g->level = (uint8_t)(1 + (g->lines / 10));
@@ -181,8 +168,8 @@ static void lock_and_clear(tetris_t *g) {
 void tetris_init(tetris_t *g, uint32_t seed) {
     memset(g, 0, sizeof(*g));
     g->rng_state = seed ? seed : 0x5A17C0DEUL;
-    g->level     = 1;
-    g->bag_idx   = 7;
+    g->level = 1;
+    g->bag_idx = 7;
     g->next_type = draw_piece(g);
     spawn_piece(g, draw_piece(g));
 }
@@ -206,8 +193,10 @@ bool tetris_move(tetris_t *g, int8_t dx, int8_t dy) {
 bool tetris_move_to_col(tetris_t *g, int8_t target_col) {
     if (g->paused || g->game_over) return false;
     bool moved = false;
-    while (g->cur_x < target_col && tetris_move(g, 1, 0)) moved = true;
-    while (g->cur_x > target_col && tetris_move(g, -1, 0)) moved = true;
+    while (g->cur_x < target_col && tetris_move(g, 1, 0))
+        moved = true;
+    while (g->cur_x > target_col && tetris_move(g, -1, 0))
+        moved = true;
     return moved;
 }
 
@@ -215,14 +204,14 @@ bool tetris_rotate(tetris_t *g, int8_t dir) {
     if (g->paused || g->game_over) return false;
     int8_t nrot = (int8_t)((g->cur_rot + dir) & 3);
     /* Simple wall-kick offsets: center, left 1, right 1, left 2, right 2, up 1 */
-    static const int8_t kicks[6][2] = { {0,0}, {-1,0}, {1,0}, {-2,0}, {2,0}, {0,-1} };
+    static const int8_t kicks[6][2] = {{0, 0}, {-1, 0}, {1, 0}, {-2, 0}, {2, 0}, {0, -1}};
     for (int i = 0; i < 6; i++) {
         int8_t kx = (int8_t)(g->cur_x + kicks[i][0]);
         int8_t ky = (int8_t)(g->cur_y + kicks[i][1]);
         if (fits(g, g->cur_type, nrot, kx, ky)) {
             g->cur_rot = nrot;
-            g->cur_x   = kx;
-            g->cur_y   = ky;
+            g->cur_x = kx;
+            g->cur_y = ky;
             update_ghost(g);
             g->dirty_board = true;
             return true;

@@ -4,38 +4,38 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define XTUI_ROM_BASE_ADDR   0x00E70000UL
-#define XTUI_ROM_MAGIC       0x58545549UL  /* "XTUI" */
-#define XTUI_ROM_TABLE_ADDR  0x00E70008UL
-#define XTUI_ROM_API_MAGIC   0x58415049UL  /* "XAPI" */
-#define XTUI_ROM_API_VERSION 0x00010000UL  /* v1.0 */
+#define XTUI_ROM_BASE_ADDR 0x00E70000UL
+#define XTUI_ROM_MAGIC 0x58545549UL /* "XTUI" */
+#define XTUI_ROM_TABLE_ADDR 0x00E70008UL
+#define XTUI_ROM_API_MAGIC 0x58415049UL   /* "XAPI" */
+#define XTUI_ROM_API_VERSION 0x00010000UL /* v1.0 */
 
 typedef struct {
-    uint32_t api_magic;    /* XTUI_ROM_API_MAGIC ("XAPI") */
-    uint32_t api_version;  /* XTUI_ROM_API_VERSION */
+    uint32_t api_magic;   /* XTUI_ROM_API_MAGIC ("XAPI") */
+    uint32_t api_version; /* XTUI_ROM_API_VERSION */
 
     /* TUI Core & Modal Dialogs */
-    void     (*tui_init)(void);
-    void     (*tui_shutdown)(void);
-    void     (*tui_clear)(uint8_t attr);
-    void     (*tui_refresh)(void);
-    uint8_t  (*tui_cols)(void);
-    uint8_t  (*tui_rows)(void);
-    void     (*tui_draw_box)(int x, int y, int w, int h, bool double_line, const char *title, uint8_t attr);
-    void     (*tui_message_box)(const char *title, const char *line1, const char *line2);
-    bool     (*tui_confirm_box)(const char *title, const char *line1, const char *line2);
-    bool     (*tui_input_box)(const char *title, const char *prompt, char *buf, int max_len);
+    void (*tui_init)(void);
+    void (*tui_shutdown)(void);
+    void (*tui_clear)(uint8_t attr);
+    void (*tui_refresh)(void);
+    uint8_t (*tui_cols)(void);
+    uint8_t (*tui_rows)(void);
+    void (*tui_draw_box)(int x, int y, int w, int h, bool double_line, const char *title, uint8_t attr);
+    void (*tui_message_box)(const char *title, const char *line1, const char *line2);
+    bool (*tui_confirm_box)(const char *title, const char *line1, const char *line2);
+    bool (*tui_input_box)(const char *title, const char *prompt, char *buf, int max_len);
 
     /* Shared Editors & Viewers */
-    bool     (*edit_text_file)(const char *path, int cols, int rows);
-    void     (*edit_forth_screen)(const char *scr_path, uint16_t scr_num);
-    void     (*rw_forth_block)(const char *scr_path, uint8_t *addr, uint16_t blk, uint16_t is_read);
-    int      (*view_xra_file)(const char *full_path);
+    bool (*edit_text_file)(const char *path, int cols, int rows);
+    void (*edit_forth_screen)(const char *scr_path, uint16_t scr_num);
+    void (*rw_forth_block)(const char *scr_path, uint8_t *addr, uint16_t blk, uint16_t is_read);
+    int (*view_xra_file)(const char *full_path);
 
     /* E-Kermit & Monitor Shell */
-    bool     (*kermit_get)(const char *dest_dir);
-    bool     (*kermit_send)(const char *full_path, const char *file_name, uint32_t cluster, uint32_t file_size);
-    void     (*mon_shell)(void);
+    bool (*kermit_get)(const char *dest_dir);
+    bool (*kermit_send)(const char *full_path, const char *file_name, uint32_t cluster, uint32_t file_size);
+    void (*mon_shell)(void);
 } xtui_rom_api_t;
 
 static inline const xtui_rom_api_t *xtui_rom_get_api(void) {

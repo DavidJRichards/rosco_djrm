@@ -10,18 +10,16 @@
 #include "xtui_rom_api.h"
 #include "../common/rosco_args.h"
 
-#define MAX_FILES    128
+#define MAX_FILES 128
 #define MAX_NAME_LEN 64
 
-static char     file_list[MAX_FILES][MAX_NAME_LEN];
+static char file_list[MAX_FILES][MAX_NAME_LEN];
 
 static bool has_raw_extension(const char *name) {
     size_t len = strlen(name);
     if (len < 5) return false;
-    return (name[len - 4] == '.' &&
-            toupper((unsigned char)name[len - 3]) == 'X' &&
-            toupper((unsigned char)name[len - 2]) == 'R' &&
-            toupper((unsigned char)name[len - 1]) == 'A');
+    return (name[len - 4] == '.' && toupper((unsigned char)name[len - 3]) == 'X' &&
+            toupper((unsigned char)name[len - 2]) == 'R' && toupper((unsigned char)name[len - 1]) == 'A');
 }
 
 static int scan_raw_files(void) {
@@ -51,14 +49,16 @@ static int xview_media_read(uint32_t sector, uint8_t *buffer, uint32_t sector_co
 }
 
 int kmain(void) {
-        int argc = 0;
-        char **argv = NULL;
-        if (rosco_get_args(&argc, &argv) && argc >= 2 && argv[1][0] != '\0') {
-            const xtui_rom_api_t *rom = xtui_rom_get_api();
-            if (rom) (void)rom->view_xra_file(argv[1]);
-            else     (void)xra_view_file(argv[1]);
-            return 0;
-        }
+    int argc = 0;
+    char **argv = NULL;
+    if (rosco_get_args(&argc, &argv) && argc >= 2 && argv[1][0] != '\0') {
+        const xtui_rom_api_t *rom = xtui_rom_get_api();
+        if (rom)
+            (void)rom->view_xra_file(argv[1]);
+        else
+            (void)xra_view_file(argv[1]);
+        return 0;
+    }
 
     xv_prep();
 
@@ -81,7 +81,7 @@ int kmain(void) {
         return 1;
     }
 
-    uint16_t orig_width     = xosera_vid_width();
+    uint16_t orig_width = xosera_vid_width();
     uint16_t orig_tile_ctrl = xreg_getw(PA_TILE_CTRL);
     int file_count = scan_raw_files();
 
@@ -106,8 +106,8 @@ int kmain(void) {
         int page_items = end - start;
         int rows = (page_items + cols - 1) / cols;
 
-        printf("\033c=== Xosera Raw Image Viewer (Page %d/%d, %d files) ===\r\n\r\n",
-               page + 1, total_pages, file_count);
+        printf("\033c=== Xosera Raw Image Viewer (Page %d/%d, %d files) ===\r\n\r\n", page + 1, total_pages,
+               file_count);
 
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < cols; c++) {
@@ -172,8 +172,7 @@ int kmain(void) {
             char path_buf[MAX_NAME_LEN + 4];
             snprintf(path_buf, sizeof(path_buf), "/%s", file_list[choice - 1]);
             const xtui_rom_api_t *rom = xtui_rom_get_api();
-            xra_view_status_t st = rom ? (xra_view_status_t)rom->view_xra_file(path_buf)
-                                       : xra_view_file(path_buf);
+            xra_view_status_t st = rom ? (xra_view_status_t)rom->view_xra_file(path_buf) : xra_view_file(path_buf);
             if (st != XRA_VIEW_OK) {
                 printf("Error (%d) viewing %s. Press any key...\r\n", (int)st, path_buf);
                 mcReadchar();

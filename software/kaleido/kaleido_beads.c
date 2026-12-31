@@ -2,41 +2,38 @@
 #include <string.h>
 #include "xosera_m68k_api.h"
 
-#define NUM_BEADS      64
-#define CHAMBER_R      84
-#define SPRITE_R       10
-#define SPRITE_DIM     (SPRITE_R * 2 + 1) /* 21x21 */
+#define NUM_BEADS 64
+#define CHAMBER_R 84
+#define SPRITE_R 10
+#define SPRITE_DIM (SPRITE_R * 2 + 1) /* 21x21 */
 
 typedef struct {
-    int32_t x, y;     /* 16.16 fixed-point relative to chamber center (0, 0) */
-    int32_t vx, vy;   /* 16.16 fixed-point velocity */
-    uint8_t hue;      /* 0..5 jewel color family */
-    uint8_t shape;    /* 0 = round bead, 1 = diamond shard, 2 = triangle shard */
+    int32_t x, y;   /* 16.16 fixed-point relative to chamber center (0, 0) */
+    int32_t vx, vy; /* 16.16 fixed-point velocity */
+    uint8_t hue;    /* 0..5 jewel color family */
+    uint8_t shape;  /* 0 = round bead, 1 = diamond shard, 2 = triangle shard */
     uint8_t pad[2];
 } bead_t;
 
-static bead_t   beads[NUM_BEADS];
-static uint8_t  bead_sprites[6][3][SPRITE_DIM][SPRITE_DIM]; /* 6 hues x 3 shapes */
-static bool     sprites_built = false;
+static bead_t beads[NUM_BEADS];
+static uint8_t bead_sprites[6][3][SPRITE_DIM][SPRITE_DIM]; /* 6 hues x 3 shapes */
+static bool sprites_built = false;
 static uint32_t rng_state = 0x5A17C0DEUL;
 
 static const int32_t BEAD_SIN_Q1[97] = {
-        0,  1072,  2144,  3216,  4286,  5356,  6424,  7490,  8555,  9616, 10676, 11732,
-    12785, 13835, 14881, 15924, 16962, 17996, 19024, 20048, 21066, 22078, 23085, 24085,
-    25080, 26067, 27048, 28021, 28987, 29946, 30896, 31838, 32768, 33696, 34612, 35519,
-    36410, 37298, 38176, 39040, 39898, 40746, 41582, 42404, 43220, 44024, 44816, 45596,
-    46341, 47118, 47858, 48586, 49302, 50004, 50692, 51368, 52030, 52678, 53312, 53932,
-    54538, 55130, 55706, 56268, 56756, 57348, 57866, 58368, 58854, 59326, 59782, 60222,
-    60646, 61054, 61446, 61822, 62182, 62526, 62854, 63166, 63460, 63738, 64000, 64246,
-    64474, 64686, 64882, 65060, 65222, 65366, 65494, 65606, 65536, 65536, 65536, 65536,
-    65536
-};
+    0,     1072,  2144,  3216,  4286,  5356,  6424,  7490,  8555,  9616,  10676, 11732, 12785, 13835,
+    14881, 15924, 16962, 17996, 19024, 20048, 21066, 22078, 23085, 24085, 25080, 26067, 27048, 28021,
+    28987, 29946, 30896, 31838, 32768, 33696, 34612, 35519, 36410, 37298, 38176, 39040, 39898, 40746,
+    41582, 42404, 43220, 44024, 44816, 45596, 46341, 47118, 47858, 48586, 49302, 50004, 50692, 51368,
+    52030, 52678, 53312, 53932, 54538, 55130, 55706, 56268, 56756, 57348, 57866, 58368, 58854, 59326,
+    59782, 60222, 60646, 61054, 61446, 61822, 62182, 62526, 62854, 63166, 63460, 63738, 64000, 64246,
+    64474, 64686, 64882, 65060, 65222, 65366, 65494, 65606, 65536, 65536, 65536, 65536, 65536};
 
 static int32_t bead_sin(int a) {
     a %= 384;
     if (a < 0) a += 384;
-    if (a < 96)  return  BEAD_SIN_Q1[a];
-    if (a < 192) return  BEAD_SIN_Q1[192 - a];
+    if (a < 96) return BEAD_SIN_Q1[a];
+    if (a < 192) return BEAD_SIN_Q1[192 - a];
     if (a < 288) return -BEAD_SIN_Q1[a - 192];
     return -BEAD_SIN_Q1[384 - a];
 }
@@ -84,11 +81,11 @@ static void build_bead_sprites(void) {
                     if (metric >= inner_r2) {
                         col = (uint8_t)(base_col + 2);
                     } else {
-                        int shade = (dx <= spec_lim && dy <= spec_lim)
-                                    ? 31
-                                    : (26 - ((metric * inv_r2) >> 8));
-                        if (shade < 6) shade = 6;
-                        else if (shade > 31) shade = 31;
+                        int shade = (dx <= spec_lim && dy <= spec_lim) ? 31 : (26 - ((metric * inv_r2) >> 8));
+                        if (shade < 6)
+                            shade = 6;
+                        else if (shade > 31)
+                            shade = 31;
                         col = (uint8_t)(base_col + shade);
                     }
                     bead_sprites[hue][shape][dy + r][dx + r] = col;
@@ -105,13 +102,13 @@ void beads_init(void) {
         uint32_t r1 = next_rand();
         uint32_t r2 = next_rand();
         int ang = (int)(r1 % 384U);
-	int dist = 6 + (int)((r1 >> 10) % 68U);
+        int dist = 6 + (int)((r1 >> 10) % 68U);
 
-        beads[i].x     = bead_cos(ang) * dist;
-        beads[i].y     = bead_sin(ang) * dist;
-        beads[i].vx    = (int32_t)((int16_t)(r2 & 0xFFFFU)) * 2;
-        beads[i].vy    = (int32_t)((int16_t)(r2 >> 16)) * 2;
-        beads[i].hue   = (uint8_t)(i % 6);
+        beads[i].x = bead_cos(ang) * dist;
+        beads[i].y = bead_sin(ang) * dist;
+        beads[i].vx = (int32_t)((int16_t)(r2 & 0xFFFFU)) * 2;
+        beads[i].vy = (int32_t)((int16_t)(r2 >> 16)) * 2;
+        beads[i].hue = (uint8_t)(i % 6);
         beads[i].shape = (uint8_t)(i % 3);
     }
 }
@@ -128,12 +125,36 @@ void beads_upload_palette(void) {
             uint16_t lo = (uint16_t)(hi >> 3);
             uint16_t r = 0, g = 0, b = 0;
             switch (hue) {
-                case 0: r = hi; g = lo; b = md; break;
-                case 1: r = lo; g = md; b = hi; break;
-                case 2: r = lo; g = hi; b = md; break;
-                case 3: r = hi; g = hi; b = lo; break;
-                case 4: r = hi; g = lo; b = hi; break;
-                default: r = lo; g = hi; b = hi; break;
+            case 0:
+                r = hi;
+                g = lo;
+                b = md;
+                break;
+            case 1:
+                r = lo;
+                g = md;
+                b = hi;
+                break;
+            case 2:
+                r = lo;
+                g = hi;
+                b = md;
+                break;
+            case 3:
+                r = hi;
+                g = hi;
+                b = lo;
+                break;
+            case 4:
+                r = hi;
+                g = lo;
+                b = hi;
+                break;
+            default:
+                r = lo;
+                g = hi;
+                b = hi;
+                break;
             }
             xmem_setw_next((uint16_t)((r << 8) | (g << 4) | b));
         }
@@ -153,16 +174,16 @@ void beads_step(int angle_384, int shake_dx, int shake_dy) {
     int32_t gx = (bead_cos(angle_384 + 96) * 2400L) >> 16;
     int32_t gy = (bead_sin(angle_384 + 96) * 2400L) >> 16;
 
-    if (shake_dx >  16) shake_dx =  16;
+    if (shake_dx > 16) shake_dx = 16;
     if (shake_dx < -16) shake_dx = -16;
-    if (shake_dy >  16) shake_dy =  16;
+    if (shake_dy > 16) shake_dy = 16;
     if (shake_dy < -16) shake_dy = -16;
 
     int32_t imp_x = (int32_t)shake_dx * 8000L;
     int32_t imp_y = (int32_t)shake_dy * 8000L;
     const int32_t MAX_VEL = 3L << 16;
-    const int32_t max_r   = CHAMBER_R - SPRITE_R;
-    const int32_t max_r2  = max_r * max_r;
+    const int32_t max_r = CHAMBER_R - SPRITE_R;
+    const int32_t max_r2 = max_r * max_r;
 
     for (int i = 0; i < NUM_BEADS; i++) {
         bead_t *b = &beads[i];
@@ -178,9 +199,9 @@ void beads_step(int angle_384, int shake_dx, int shake_dy) {
         b->vx = (b->vx * 248) >> 8;
         b->vy = (b->vy * 248) >> 8;
 
-        if (b->vx >  MAX_VEL) b->vx =  MAX_VEL;
+        if (b->vx > MAX_VEL) b->vx = MAX_VEL;
         if (b->vx < -MAX_VEL) b->vx = -MAX_VEL;
-        if (b->vy >  MAX_VEL) b->vy =  MAX_VEL;
+        if (b->vy > MAX_VEL) b->vy = MAX_VEL;
         if (b->vy < -MAX_VEL) b->vy = -MAX_VEL;
 
         b->x += b->vx;
@@ -215,7 +236,7 @@ void beads_render_to_tex(uint8_t *tex_buf, int scr_w, int scr_h) {
         const bead_t *b = &beads[i];
         int x0 = 160 + (int)(b->x >> 16) - SPRITE_R;
         int y0 = 120 + (int)(b->y >> 16) - SPRITE_R;
-//        uint8_t hue_add = (uint8_t)((b->hue + 1) << 5);
+        //        uint8_t hue_add = (uint8_t)((b->hue + 1) << 5);
 
         for (int sy = 0; sy < SPRITE_DIM; sy++) {
             int py = y0 + sy;

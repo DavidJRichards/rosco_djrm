@@ -8,12 +8,10 @@
 #include "w5500_tcp.h"
 #include "w5500_dump.h"
 
-static const w5500_net_cfg_t lan_cfg = {
-    .mac  = { 0x48, 0x53, 0x00, 0x57, 0x55, 0x00 },
-    .ip   = { 192, 168, 178, 226 },
-    .mask = { 255, 255, 255, 0 },
-    .gw   = { 192, 168, 178, 1 }
-};
+static const w5500_net_cfg_t lan_cfg = {.mac = {0x48, 0x53, 0x00, 0x57, 0x55, 0x00},
+                                        .ip = {192, 168, 178, 226},
+                                        .mask = {255, 255, 255, 0},
+                                        .gw = {192, 168, 178, 1}};
 
 #define ECHO_PORT 23U
 
@@ -52,8 +50,8 @@ int kmain(void) {
     DumpHex(&sregs, sizeof(sregs), 0);
     DumpSocket(&sregs);
 
-    tprint("\r\nListening on %u.%u.%u.%u:%u (any serial key exits)...\r\n",
-           lan_cfg.ip[0], lan_cfg.ip[1], lan_cfg.ip[2], lan_cfg.ip[3], ECHO_PORT);
+    tprint("\r\nListening on %u.%u.%u.%u:%u (any serial key exits)...\r\n", lan_cfg.ip[0], lan_cfg.ip[1], lan_cfg.ip[2],
+           lan_cfg.ip[3], ECHO_PORT);
 
     uint8_t prev_sr = 0xFFU;
     while (!mcCheckInput()) {

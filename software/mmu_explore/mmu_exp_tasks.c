@@ -6,13 +6,13 @@
 #include <string.h>
 
 #define SHARED_VIRTUAL_ADDR 0x00020000UL
-#define SHARED_PAGE_INDEX   (SHARED_VIRTUAL_ADDR >> 15) /* Index 4 = 128 KB */
+#define SHARED_PAGE_INDEX (SHARED_VIRTUAL_ADDR >> 15) /* Index 4 = 128 KB */
 
 static uint32_t __attribute__((aligned(16))) task_a_table[PAGE_TABLE_COUNT];
 static uint32_t __attribute__((aligned(16))) task_b_table[PAGE_TABLE_COUNT];
 
 static void write_srp(uint64_t val) {
-    __asm__ volatile ("pmove %0, %%srp\n\t" : : "m"(val) : "memory");
+    __asm__ volatile("pmove %0, %%srp\n\t" : : "m"(val) : "memory");
 }
 
 /*
@@ -68,8 +68,8 @@ void mmu_run_task_switch_experiment(void) {
     mmu_write_tc(0x80F89000UL);
 
     printf("Virtual Address 0x%08lX mapped to:\r\n", SHARED_VIRTUAL_ADDR);
-    printf("  Task A -> Phys 0x%08lX | Read: 0x%08lX | Wrote: 0x%08lX\r\n",
-           phys_a, task_a_saw, *(volatile uint32_t *)phys_a);
-    printf("  Task B -> Phys 0x%08lX | Read: 0x%08lX | Wrote: 0x%08lX\r\n",
-           phys_b, task_b_saw, *(volatile uint32_t *)phys_b);
+    printf("  Task A -> Phys 0x%08lX | Read: 0x%08lX | Wrote: 0x%08lX\r\n", phys_a, task_a_saw,
+           *(volatile uint32_t *)phys_a);
+    printf("  Task B -> Phys 0x%08lX | Read: 0x%08lX | Wrote: 0x%08lX\r\n", phys_b, task_b_saw,
+           *(volatile uint32_t *)phys_b);
 }

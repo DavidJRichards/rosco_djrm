@@ -8,22 +8,22 @@
 #define GFX_H 240
 
 enum {
-    COL_BLACK   = 0,
-    COL_NAVY    = 1,
+    COL_BLACK = 0,
+    COL_NAVY = 1,
     COL_DKGREEN = 2,
-    COL_TEAL    = 3,
-    COL_MAROON  = 4,
-    COL_PURPLE  = 5,
-    COL_OLIVE   = 6,
-    COL_SILVER  = 7,
-    COL_GRAY    = 8,
-    COL_BLUE    = 9,
-    COL_GREEN   = 10,
-    COL_CYAN    = 11,
-    COL_RED     = 12,
+    COL_TEAL = 3,
+    COL_MAROON = 4,
+    COL_PURPLE = 5,
+    COL_OLIVE = 6,
+    COL_SILVER = 7,
+    COL_GRAY = 8,
+    COL_BLUE = 9,
+    COL_GREEN = 10,
+    COL_CYAN = 11,
+    COL_RED = 12,
     COL_MAGENTA = 13,
-    COL_YELLOW  = 14,
-    COL_WHITE   = 15
+    COL_YELLOW = 14,
+    COL_WHITE = 15
 };
 
 void gfx_init_320x240_4bpp(uint16_t *saved_width, uint16_t *saved_tile_ctrl);

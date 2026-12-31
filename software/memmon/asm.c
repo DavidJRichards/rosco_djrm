@@ -9,19 +9,19 @@
 #include "asm.h"
 
 typedef enum {
-    EA_DN,      /* Mode 0: Dn */
-    EA_AN,      /* Mode 1: An */
-    EA_IND,     /* Mode 2: (An) */
-    EA_POST,    /* Mode 3: (An)+ */
-    EA_PRE,     /* Mode 4: -(An) */
-    EA_ABS_L,   /* Mode 7, Reg 1: xxx.L */
-    EA_IMM      /* Mode 7, Reg 4: #xxx */
+    EA_DN,    /* Mode 0: Dn */
+    EA_AN,    /* Mode 1: An */
+    EA_IND,   /* Mode 2: (An) */
+    EA_POST,  /* Mode 3: (An)+ */
+    EA_PRE,   /* Mode 4: -(An) */
+    EA_ABS_L, /* Mode 7, Reg 1: xxx.L */
+    EA_IMM    /* Mode 7, Reg 4: #xxx */
 } ea_kind_t;
 
 typedef struct {
     ea_kind_t kind;
-    uint8_t   reg;
-    uint32_t  val;
+    uint8_t reg;
+    uint32_t val;
 } ea_t;
 
 static char to_upper_ch(char c) {
@@ -65,48 +65,74 @@ static bool parse_ea(const char *tok, ea_t *ea) {
 
     uint8_t r = 0;
     if (parse_reg_num(tok, 'D', &r)) {
-        ea->kind = EA_DN; ea->reg = r; ea->val = 0; return true;
+        ea->kind = EA_DN;
+        ea->reg = r;
+        ea->val = 0;
+        return true;
     }
     if (parse_reg_num(tok, 'A', &r)) {
-        ea->kind = EA_AN; ea->reg = r; ea->val = 0; return true;
+        ea->kind = EA_AN;
+        ea->reg = r;
+        ea->val = 0;
+        return true;
     }
     if (tok[0] == '#') {
         if (!parse_val_or_sym(tok + 1, &ea->val)) return false;
-        ea->kind = EA_IMM; ea->reg = 4; return true;
+        ea->kind = EA_IMM;
+        ea->reg = 4;
+        return true;
     }
     if (len == 4 && tok[0] == '(' && tok[3] == ')') {
-        char inner[3] = { tok[1], tok[2], '\0' };
+        char inner[3] = {tok[1], tok[2], '\0'};
         if (parse_reg_num(inner, 'A', &r)) {
-            ea->kind = EA_IND; ea->reg = r; ea->val = 0; return true;
+            ea->kind = EA_IND;
+            ea->reg = r;
+            ea->val = 0;
+            return true;
         }
     }
     if (len == 5 && tok[0] == '(' && tok[3] == ')' && tok[4] == '+') {
-        char inner[3] = { tok[1], tok[2], '\0' };
+        char inner[3] = {tok[1], tok[2], '\0'};
         if (parse_reg_num(inner, 'A', &r)) {
-            ea->kind = EA_POST; ea->reg = r; ea->val = 0; return true;
+            ea->kind = EA_POST;
+            ea->reg = r;
+            ea->val = 0;
+            return true;
         }
     }
     if (len == 5 && tok[0] == '-' && tok[1] == '(' && tok[4] == ')') {
-        char inner[3] = { tok[2], tok[3], '\0' };
+        char inner[3] = {tok[2], tok[3], '\0'};
         if (parse_reg_num(inner, 'A', &r)) {
-            ea->kind = EA_PRE; ea->reg = r; ea->val = 0; return true;
+            ea->kind = EA_PRE;
+            ea->reg = r;
+            ea->val = 0;
+            return true;
         }
     }
     if (parse_val_or_sym(tok, &ea->val)) {
-        ea->kind = EA_ABS_L; ea->reg = 1; return true;
+        ea->kind = EA_ABS_L;
+        ea->reg = 1;
+        return true;
     }
     return false;
 }
 
 static uint16_t ea_src_bits(const ea_t *ea) {
     switch (ea->kind) {
-        case EA_DN:    return (uint16_t)(0x00U | ea->reg);
-        case EA_AN:    return (uint16_t)(0x08U | ea->reg);
-        case EA_IND:   return (uint16_t)(0x10U | ea->reg);
-        case EA_POST:  return (uint16_t)(0x18U | ea->reg);
-        case EA_PRE:   return (uint16_t)(0x20U | ea->reg);
-        case EA_ABS_L: return 0x39U;
-        case EA_IMM:   return 0x3CU;
+    case EA_DN:
+        return (uint16_t)(0x00U | ea->reg);
+    case EA_AN:
+        return (uint16_t)(0x08U | ea->reg);
+    case EA_IND:
+        return (uint16_t)(0x10U | ea->reg);
+    case EA_POST:
+        return (uint16_t)(0x18U | ea->reg);
+    case EA_PRE:
+        return (uint16_t)(0x20U | ea->reg);
+    case EA_ABS_L:
+        return 0x39U;
+    case EA_IMM:
+        return 0x3CU;
     }
     return 0;
 }
@@ -115,7 +141,7 @@ static uint16_t ea_src_bits(const ea_t *ea) {
 static uint16_t ea_dst_move_bits(const ea_t *ea) {
     uint16_t src = ea_src_bits(ea);
     uint16_t mode = (uint16_t)((src >> 3) & 0x07U);
-    uint16_t reg  = (uint16_t)(src & 0x07U);
+    uint16_t reg = (uint16_t)(src & 0x07U);
     return (uint16_t)((reg << 9) | (mode << 6));
 }
 
@@ -133,13 +159,14 @@ static int append_ea_ext(const ea_t *ea, int size_bytes, uint16_t *words, int n)
     }
     return n;
 }
-//cut
+// cut
 static int encode_line(uint32_t pc, const char *line, uint16_t *out_words) {
     char mnem[16], op1[32], op2[32];
     mnem[0] = op1[0] = op2[0] = '\0';
 
     const char *p = line;
-    while (*p == ' ' || *p == '\t') p++;
+    while (*p == ' ' || *p == '\t')
+        p++;
     if (*p == '\0' || *p == ';' || *p == '*') return 0;
 
     size_t i = 0;
@@ -148,7 +175,8 @@ static int encode_line(uint32_t pc, const char *line, uint16_t *out_words) {
     }
     mnem[i] = '\0';
 
-    while (*p == ' ' || *p == '\t') p++;
+    while (*p == ' ' || *p == '\t')
+        p++;
     i = 0;
     while (*p && *p != ',' && *p != ';' && i < sizeof(op1) - 1) {
         if (*p != ' ' && *p != '\t') op1[i++] = *p;
@@ -169,26 +197,53 @@ static int encode_line(uint32_t pc, const char *line, uint16_t *out_words) {
     int sz = 2; /* Default .W */
     char *dot = strchr(mnem, '.');
     if (dot) {
-        if (dot[1] == 'B') sz = 1;
-        else if (dot[1] == 'W') sz = 2;
-        else if (dot[1] == 'L') sz = 4;
-        else return -1;
+        if (dot[1] == 'B')
+            sz = 1;
+        else if (dot[1] == 'W')
+            sz = 2;
+        else if (dot[1] == 'L')
+            sz = 4;
+        else
+            return -1;
         *dot = '\0';
     }
 
     /* Zero-operand instructions */
-    if (strcmp(mnem, "NOP") == 0)     { out_words[0] = 0x4E71U; return 1; }
-    if (strcmp(mnem, "RTS") == 0)     { out_words[0] = 0x4E75U; return 1; }
-    if (strcmp(mnem, "RTE") == 0)     { out_words[0] = 0x4E73U; return 1; }
-    if (strcmp(mnem, "RTR") == 0)     { out_words[0] = 0x4E77U; return 1; }
-    if (strcmp(mnem, "RESET") == 0)   { out_words[0] = 0x4E70U; return 1; }
-    if (strcmp(mnem, "ILLEGAL") == 0) { out_words[0] = 0x4AFCU; return 1; }
+    if (strcmp(mnem, "NOP") == 0) {
+        out_words[0] = 0x4E71U;
+        return 1;
+    }
+    if (strcmp(mnem, "RTS") == 0) {
+        out_words[0] = 0x4E75U;
+        return 1;
+    }
+    if (strcmp(mnem, "RTE") == 0) {
+        out_words[0] = 0x4E73U;
+        return 1;
+    }
+    if (strcmp(mnem, "RTR") == 0) {
+        out_words[0] = 0x4E77U;
+        return 1;
+    }
+    if (strcmp(mnem, "RESET") == 0) {
+        out_words[0] = 0x4E70U;
+        return 1;
+    }
+    if (strcmp(mnem, "ILLEGAL") == 0) {
+        out_words[0] = 0x4AFCU;
+        return 1;
+    }
 
     if (strcmp(mnem, "DC") == 0) {
         uint32_t v = 0;
         if (!parse_val_or_sym(op1, &v)) return -1;
-        if (sz == 4) { out_words[0] = (uint16_t)(v >> 16); out_words[1] = (uint16_t)v; return 2; }
-        out_words[0] = (uint16_t)v; return 1;
+        if (sz == 4) {
+            out_words[0] = (uint16_t)(v >> 16);
+            out_words[1] = (uint16_t)v;
+            return 2;
+        }
+        out_words[0] = (uint16_t)v;
+        return 1;
     }
 
 #if 1
@@ -215,11 +270,12 @@ static int encode_line(uint32_t pc, const char *line, uint16_t *out_words) {
     }
 #endif
     /* Branches: BRA, BSR, Bcc */
-    struct { const char *name; uint8_t cc; } bcc_tab[] = {
-        {"BRA",0x0},{"BSR",0x1},{"BHI",0x2},{"BLS",0x3},{"BCC",0x4},{"BHS",0x4},
-        {"BCS",0x5},{"BLO",0x5},{"BNE",0x6},{"BEQ",0x7},{"BVC",0x8},{"BVS",0x9},
-        {"BPL",0xA},{"BMI",0xB},{"BGE",0xC},{"BLT",0xD},{"BGT",0xE},{"BLE",0xF}
-    };
+    struct {
+        const char *name;
+        uint8_t cc;
+    } bcc_tab[] = {{"BRA", 0x0}, {"BSR", 0x1}, {"BHI", 0x2}, {"BLS", 0x3}, {"BCC", 0x4}, {"BHS", 0x4},
+                   {"BCS", 0x5}, {"BLO", 0x5}, {"BNE", 0x6}, {"BEQ", 0x7}, {"BVC", 0x8}, {"BVS", 0x9},
+                   {"BPL", 0xA}, {"BMI", 0xB}, {"BGE", 0xC}, {"BLT", 0xD}, {"BGT", 0xE}, {"BLE", 0xF}};
     for (size_t b = 0; b < sizeof(bcc_tab) / sizeof(bcc_tab[0]); b++) {
         if (strcmp(mnem, bcc_tab[b].name) == 0) {
             uint32_t target = 0;
@@ -308,12 +364,18 @@ static int encode_line(uint32_t pc, const char *line, uint16_t *out_words) {
         uint16_t sz_bits = (sz == 1) ? 0x0000U : (sz == 2) ? 0x0040U : 0x0080U;
         uint16_t op_base = 0;
         bool valid_op = true;
-        if (strcmp(mnem, "ADD") == 0)      op_base = 0xD000U;
-        else if (strcmp(mnem, "SUB") == 0) op_base = 0x9000U;
-        else if (strcmp(mnem, "CMP") == 0) op_base = 0xB000U;
-        else if (strcmp(mnem, "AND") == 0) op_base = 0xC000U;
-        else if (strcmp(mnem, "OR") == 0)  op_base = 0x8000U;
-        else valid_op = false;
+        if (strcmp(mnem, "ADD") == 0)
+            op_base = 0xD000U;
+        else if (strcmp(mnem, "SUB") == 0)
+            op_base = 0x9000U;
+        else if (strcmp(mnem, "CMP") == 0)
+            op_base = 0xB000U;
+        else if (strcmp(mnem, "AND") == 0)
+            op_base = 0xC000U;
+        else if (strcmp(mnem, "OR") == 0)
+            op_base = 0x8000U;
+        else
+            valid_op = false;
 
         if (valid_op) {
             out_words[0] = (uint16_t)(op_base | ((uint16_t)dst.reg << 9) | sz_bits | ea_src_bits(&src));
@@ -344,8 +406,8 @@ void cmd_asm(char *args, uint32_t *last_addr) {
         e68Print("0x");
         print_hex32(pc);
         e68Print(" > ");
-//        e68ReadlnStr(line_buf);
-	mon_readline(line_buf, sizeof(line_buf));
+        //        e68ReadlnStr(line_buf);
+        mon_readline(line_buf, sizeof(line_buf));
 
         char *trimmed = skip_spaces(line_buf);
         if (*trimmed == '\0' || strcmp(trimmed, ".") == 0) {

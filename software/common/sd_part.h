@@ -7,8 +7,8 @@
 #define SD_MAX_PARTITIONS 4
 
 typedef struct {
-    bool     valid;
-    uint8_t  type;         /* MBR partition type (0x04, 0x06, 0x0B, 0x0C, 0x0E, etc.) */
+    bool valid;
+    uint8_t type;          /* MBR partition type (0x04, 0x06, 0x0B, 0x0C, 0x0E, etc.) */
     uint32_t lba_start;    /* Starting LBA sector */
     uint32_t sector_count; /* Total sectors in partition */
 } sd_part_info_t;

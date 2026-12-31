@@ -8,24 +8,28 @@ static char ed_buf[XEDIT_MAX_BYTES];
 static uint8_t ed_raw[XEDIT_MAX_BYTES];
 
 static void ed_memmove(void *dst, const void *src, size_t n) {
-    uint8_t       *d = (uint8_t *)dst;
+    uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
     if (d == s || n == 0) return;
     if (d < s) {
-        for (size_t i = 0; i < n; i++) d[i] = s[i];
+        for (size_t i = 0; i < n; i++)
+            d[i] = s[i];
     } else {
-        for (size_t i = n; i > 0; i--) d[i - 1] = s[i - 1];
+        for (size_t i = n; i > 0; i--)
+            d[i - 1] = s[i - 1];
     }
 }
 
 static uint8_t ed_read_key(void) {
     uint8_t ch = (uint8_t)mcInputchar();
     if (ch != 0x1B) return ch;
-    for (int w = 0; w < 20 && !mcCheckInput(); w++) mcBusywait(500);
+    for (int w = 0; w < 20 && !mcCheckInput(); w++)
+        mcBusywait(500);
     if (!mcCheckInput()) return 0x1B;
     uint8_t b1 = (uint8_t)mcInputchar();
     if (b1 == '[') {
-        for (int w = 0; w < 20 && !mcCheckInput(); w++) mcBusywait(500);
+        for (int w = 0; w < 20 && !mcCheckInput(); w++)
+            mcBusywait(500);
         if (mcCheckInput()) {
             uint8_t b2 = (uint8_t)mcInputchar();
             if (b2 == 'A') return 0x81; /* Up */
@@ -35,7 +39,8 @@ static uint8_t ed_read_key(void) {
             if (b2 == 'H') return 0x85; /* Home */
             if (b2 == 'F') return 0x86; /* End */
             if (b2 >= '1' && b2 <= '6') {
-                for (int w = 0; w < 20 && !mcCheckInput(); w++) mcBusywait(500);
+                for (int w = 0; w < 20 && !mcCheckInput(); w++)
+                    mcBusywait(500);
                 if (mcCheckInput()) (void)mcInputchar();
                 if (b2 == '1') return 0x85; /* Home */
                 if (b2 == '3') return 0x87; /* Delete */
@@ -48,11 +53,7 @@ static uint8_t ed_read_key(void) {
     return 0;
 }
 
-typedef enum {
-    EOL_LF   = 0,
-    EOL_CRLF = 1,
-    EOL_CR   = 2
-} eol_style_t;
+typedef enum { EOL_LF = 0, EOL_CRLF = 1, EOL_CR = 2 } eol_style_t;
 
 static bool ed_save_file(const char *path, size_t len, eol_style_t eol) {
     FILE *f = fl_fopen(path, "wb");
@@ -84,12 +85,14 @@ static bool ed_save_file(const char *path, size_t len, eol_style_t eol) {
 }
 
 static size_t ed_line_start(size_t pos) {
-    while (pos > 0 && ed_buf[pos - 1] != '\n') pos--;
+    while (pos > 0 && ed_buf[pos - 1] != '\n')
+        pos--;
     return pos;
 }
 
 static size_t ed_line_end(size_t pos, size_t len) {
-    while (pos < len && ed_buf[pos] != '\n') pos++;
+    while (pos < len && ed_buf[pos] != '\n')
+        pos++;
     return pos;
 }
 
@@ -109,8 +112,8 @@ bool xedit_text_file(const char *path, int cols, int rows) {
     /* Normalize CRLF (\r\n), CR (\r), and LF (\n) into internal '\n' */
     size_t len = 0;
     bool saw_crlf = false;
-    bool saw_cr   = false;
-    bool saw_lf   = false;
+    bool saw_cr = false;
+    bool saw_lf = false;
 
     for (size_t i = 0; i < raw_len && len < XEDIT_MAX_BYTES - 2U; i++) {
         uint8_t c = ed_raw[i];
@@ -168,7 +171,8 @@ bool xedit_text_file(const char *path, int cols, int rows) {
 
         char hdr[160];
         snprintf(hdr, sizeof(hdr),
-                 "\x1b[1;1H\x1b[0;30;46m XEDIT (%s)  \x1b[1;33;46mCtrl+S\x1b[0;30;46m:Save  \x1b[1;33;46mEsc\x1b[0;30;46m:Exit  Arrows/Home/End/PgUp/PgDn/BS/Del%*s\x1b[0m",
+                 "\x1b[1;1H\x1b[0;30;46m XEDIT (%s)  \x1b[1;33;46mCtrl+S\x1b[0;30;46m:Save  "
+                 "\x1b[1;33;46mEsc\x1b[0;30;46m:Exit  Arrows/Home/End/PgUp/PgDn/BS/Del%*s\x1b[0m",
                  path, cols > 76 ? cols - 76 : 0, "");
         mcPrint(hdr);
 
@@ -202,17 +206,15 @@ bool xedit_text_file(const char *path, int cols, int rows) {
                 mcPrint("\x1b[0;30;42m \x1b[0;37;40m");
                 vis_c++;
             }
-            while (vis_c++ < text_cols) mcPrintchar(' ');
+            while (vis_c++ < text_cols)
+                mcPrintchar(' ');
             if (pos < len && ed_buf[pos] == '\n') pos++;
         }
 
         const char *eol_tag = (eol == EOL_CRLF) ? "CRLF" : (eol == EOL_CR ? "CR  " : "LF  ");
-        snprintf(hdr, sizeof(hdr),
-                 "\x1b[%d;1H\x1b[0;30;46m Line:%d/%d  Col:%d  %s  Bytes:%lu/%d  %s%*s\x1b[0m",
-                 rows, cur_line + 1, total_lines, cur_col + 1, eol_tag,
-                 (unsigned long)len, XEDIT_MAX_BYTES - 2,
-                 modified ? "MODIFIED" : "Saved   ",
-                 cols > 64 ? cols - 64 : 0, "");
+        snprintf(hdr, sizeof(hdr), "\x1b[%d;1H\x1b[0;30;46m Line:%d/%d  Col:%d  %s  Bytes:%lu/%d  %s%*s\x1b[0m", rows,
+                 cur_line + 1, total_lines, cur_col + 1, eol_tag, (unsigned long)len, XEDIT_MAX_BYTES - 2,
+                 modified ? "MODIFIED" : "Saved   ", cols > 64 ? cols - 64 : 0, "");
         mcPrint(hdr);
 
         uint8_t k = ed_read_key();

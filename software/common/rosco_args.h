@@ -4,16 +4,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define ROSCO_ARGS_ADDR  0x00000500UL
-#define ROSCO_ARGS_MAGIC 0x41524753UL  /* "ARGS" */
-#define ROSCO_MAX_ARGC   16
-#define ROSCO_ARGS_POOL  256
+#define ROSCO_ARGS_ADDR 0x00000500UL
+#define ROSCO_ARGS_MAGIC 0x41524753UL /* "ARGS" */
+#define ROSCO_MAX_ARGC 16
+#define ROSCO_ARGS_POOL 256
 
 typedef struct {
-    uint32_t magic;                  /* ROSCO_ARGS_MAGIC when valid */
-    int32_t  argc;                   /* 1..ROSCO_MAX_ARGC */
-    char    *argv[ROSCO_MAX_ARGC];   /* Pointers into pool[] */
-    char     pool[ROSCO_ARGS_POOL];  /* NUL-terminated argument strings */
+    uint32_t magic;             /* ROSCO_ARGS_MAGIC when valid */
+    int32_t argc;               /* 1..ROSCO_MAX_ARGC */
+    char *argv[ROSCO_MAX_ARGC]; /* Pointers into pool[] */
+    char pool[ROSCO_ARGS_POOL]; /* NUL-terminated argument strings */
 } rosco_args_t;
 
 /* Called by launcher (mon_cmd, xtui, kemojo_ikbd) before jumping to .BIN */

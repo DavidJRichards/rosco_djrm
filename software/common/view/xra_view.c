@@ -6,19 +6,17 @@
 #include "xosera_m68k_api.h"
 
 typedef struct {
-    char     magic[4];   /* "XRAW" */
-    uint16_t width;      /* 320 or 424 */
-    uint16_t height;     /* 240 */
-    uint8_t  reserved[8];
+    char magic[4];   /* "XRAW" */
+    uint16_t width;  /* 320 or 424 */
+    uint16_t height; /* 240 */
+    uint8_t reserved[8];
 } xraw_header_t;
 
 static uint16_t xra_palette[256];
 static uint16_t xra_chunk[4096]; /* 8 KB streaming buffer */
 
-static const uint16_t xra_ansi_colors[16] = {
-    0x0000, 0x000a, 0x00a0, 0x00aa, 0x0a00, 0x0a0a, 0x0aa0, 0x0aaa,
-    0x0555, 0x055f, 0x05f5, 0x05ff, 0x0f55, 0x0f5f, 0x0ff5, 0x0fff
-};
+static const uint16_t xra_ansi_colors[16] = {0x0000, 0x000a, 0x00a0, 0x00aa, 0x0a00, 0x0a0a, 0x0aa0, 0x0aaa,
+                                             0x0555, 0x055f, 0x05f5, 0x05ff, 0x0f55, 0x0f5f, 0x0ff5, 0x0fff};
 
 void xra_restore_text_console(uint16_t orig_width, uint16_t orig_tile_ctrl) {
     xv_prep();
@@ -78,17 +76,15 @@ xra_view_status_t xra_view_file(const char *full_path) {
     }
 
     xraw_header_t hdr;
-    if (fl_fread(&hdr, 1, sizeof(hdr), f) != sizeof(hdr) ||
-        hdr.magic[0] != 'X' || hdr.magic[1] != 'R' ||
-        hdr.magic[2] != 'A' || hdr.magic[3] != 'W' ||
-        (hdr.width != 320 && hdr.width != 424) || hdr.height != 240) {
+    if (fl_fread(&hdr, 1, sizeof(hdr), f) != sizeof(hdr) || hdr.magic[0] != 'X' || hdr.magic[1] != 'R' ||
+        hdr.magic[2] != 'A' || hdr.magic[3] != 'W' || (hdr.width != 320 && hdr.width != 424) || hdr.height != 240) {
         fl_fclose(f);
         return XRA_VIEW_ERR_HEADER;
     }
 
     fl_fread(xra_palette, 1, 512, f);
 
-    uint16_t orig_width     = xosera_vid_width();
+    uint16_t orig_width = xosera_vid_width();
     uint16_t orig_tile_ctrl = xreg_getw(PA_TILE_CTRL);
 
     uint16_t target_w = (hdr.width == 424) ? 848 : 640;
@@ -119,7 +115,7 @@ xra_view_status_t xra_view_file(const char *full_path) {
     xm_setw(WR_INCR, 0x0001);
     xm_setw(WR_ADDR, 0x0000);
     while (bytes_remaining > 0) {
-        size_t to_read   = (bytes_remaining > 8192U) ? 8192U : bytes_remaining;
+        size_t to_read = (bytes_remaining > 8192U) ? 8192U : bytes_remaining;
         size_t bytes_got = fl_fread(xra_chunk, 1, to_read, f);
         if (bytes_got == 0) break;
         size_t words_got = bytes_got >> 1;

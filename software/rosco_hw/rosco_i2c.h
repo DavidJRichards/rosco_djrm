@@ -4,10 +4,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-void    ri2c_init(void);
-void    ri2c_start(void);
-void    ri2c_stop(void);
-bool    ri2c_write_byte(uint8_t byte);
+void ri2c_init(void);
+void ri2c_start(void);
+void ri2c_stop(void);
+bool ri2c_write_byte(uint8_t byte);
 uint8_t ri2c_read_byte(bool ack);
 
 /* High-level 8-bit register helpers */

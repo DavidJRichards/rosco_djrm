@@ -16,7 +16,7 @@ void kmain(void) {
     debug_init();
 
     uint32_t zero_cacr = 0;
-    __asm__ volatile ("movec %0, %%cacr" : : "d"(zero_cacr));
+    __asm__ volatile("movec %0, %%cacr" : : "d"(zero_cacr));
     rdelay_calibrate();
     rdelay_ms(500);
 

@@ -12,7 +12,7 @@
 void cmd_irqtest(char *args) {
     (void)args;
 
-    if (!check_exp_board()) return; 
+    if (!check_exp_board()) return;
     e68Print("Enabling DS1307 1Hz SQW output... ");
     if (!ds1307_set_sqw(true)) {
         e68Println("FAILED (DS1307 NACK at 0x68).");
@@ -50,7 +50,7 @@ void cmd_irqtest(char *args) {
 
 void cmd_btnirq(void) {
     (void)ds1307_set_sqw(false);
-    if (!check_exp_board()) return; 
+    if (!check_exp_board()) return;
     rio_irq2_enable();
 
     e68Println("Button IRQ2 listener active (press button, or any key to stop)...");

@@ -15,18 +15,26 @@
 #include "logger.h"
 
 #define RTC_IRQ_CNT_PTR ((volatile uint32_t *)0x000003F4UL)
-#define SYS_TICK_100HZ  ((volatile uint32_t *)0x0000040CUL)
+#define SYS_TICK_100HZ ((volatile uint32_t *)0x0000040CUL)
 
 static void log_str(const char *s) {
-    while (*s) print_char(*s++);
+    while (*s)
+        print_char(*s++);
 }
 
 static void print_dec_u16(uint16_t v) {
     char buf[8];
     int i = 0;
-    if (v == 0) { print_char('0'); return; }
-    while (v > 0) { buf[i++] = (char)('0' + (v % 10)); v /= 10; }
-    while (i > 0) print_char(buf[--i]);
+    if (v == 0) {
+        print_char('0');
+        return;
+    }
+    while (v > 0) {
+        buf[i++] = (char)('0' + (v % 10));
+        v /= 10;
+    }
+    while (i > 0)
+        print_char(buf[--i]);
 }
 
 static void print_dec2(uint8_t v) {
@@ -41,7 +49,10 @@ static void print_dec3(uint16_t v) {
 }
 
 static void print_temp_tenths(int16_t t) {
-    if (t < 0) { print_char('-'); t = (int16_t)(-t); }
+    if (t < 0) {
+        print_char('-');
+        t = (int16_t)(-t);
+    }
     print_dec_u16((uint16_t)(t / 10));
     print_char('.');
     print_char((char)('0' + (t % 10)));
@@ -70,15 +81,12 @@ static bool log_sample(uint16_t *count, uint8_t trig, bool count_mode) {
         return false;
     }
 
-    rlog_record_t rec = {
-        now.year, now.month, now.day,
-        now.hours, now.minutes, now.seconds,
-        temp_tenths, rpar_read_a(), trig
-    };
+    rlog_record_t rec = {now.year,    now.month,   now.day,       now.hours, now.minutes,
+                         now.seconds, temp_tenths, rpar_read_a(), trig};
 
-//    RED_LED_OFF();
+    //    RED_LED_OFF();
     bool ok = rlog_append(count, &rec);
-//    RED_LED_ON();
+    //    RED_LED_ON();
     update_leds(*count, count_mode);
 
     if (!ok) {
@@ -87,18 +95,30 @@ static bool log_sample(uint16_t *count, uint8_t trig, bool count_mode) {
     }
 
     uint16_t ee_addr = (uint16_t)(RLOG_DATA_BASE + ((*count - 1) * RLOG_REC_SIZE));
-    log_str("[#"); print_dec3(*count);
-    log_str(" | "); log_str(rlog_trigger_name(trig));
-    log_str("] 20"); print_dec2(rec.year);
-    print_char('-'); print_dec2(rec.month);
-    print_char('-'); print_dec2(rec.day);
-    print_char(' '); print_dec2(rec.hours);
-    print_char(':'); print_dec2(rec.minutes);
-    print_char(':'); print_dec2(rec.seconds);
-    log_str(" | "); print_temp_tenths(rec.temp_tenths);
-    log_str(" | SW=0x"); print_hex8(rec.switches);
-    log_str(" (Slot "); print_dec3(*count);
-    log_str(" @ 0x"); print_hex16(ee_addr);
+    log_str("[#");
+    print_dec3(*count);
+    log_str(" | ");
+    log_str(rlog_trigger_name(trig));
+    log_str("] 20");
+    print_dec2(rec.year);
+    print_char('-');
+    print_dec2(rec.month);
+    print_char('-');
+    print_dec2(rec.day);
+    print_char(' ');
+    print_dec2(rec.hours);
+    print_char(':');
+    print_dec2(rec.minutes);
+    print_char(':');
+    print_dec2(rec.seconds);
+    log_str(" | ");
+    print_temp_tenths(rec.temp_tenths);
+    log_str(" | SW=0x");
+    print_hex8(rec.switches);
+    log_str(" (Slot ");
+    print_dec3(*count);
+    log_str(" @ 0x");
+    print_hex16(ee_addr);
     e68Println(")");
     return true;
 }
@@ -121,27 +141,54 @@ static void dump_records(uint16_t count, bool csv_mode) {
 
         int16_t t = rec.temp_tenths;
         if (csv_mode) {
-            print_dec_u16(idx + 1); print_char(',');
-            log_str(rlog_trigger_name(rec.trigger)); print_char(',');
-            log_str("20"); print_dec2(rec.year); print_char('-');
-            print_dec2(rec.month); print_char('-'); print_dec2(rec.day);
-            print_char(' '); print_dec2(rec.hours); print_char(':');
-            print_dec2(rec.minutes); print_char(':'); print_dec2(rec.seconds);
+            print_dec_u16(idx + 1);
             print_char(',');
-            if (t < 0) { print_char('-'); t = (int16_t)(-t); }
-            print_dec_u16((uint16_t)(t / 10)); print_char('.');
+            log_str(rlog_trigger_name(rec.trigger));
+            print_char(',');
+            log_str("20");
+            print_dec2(rec.year);
+            print_char('-');
+            print_dec2(rec.month);
+            print_char('-');
+            print_dec2(rec.day);
+            print_char(' ');
+            print_dec2(rec.hours);
+            print_char(':');
+            print_dec2(rec.minutes);
+            print_char(':');
+            print_dec2(rec.seconds);
+            print_char(',');
+            if (t < 0) {
+                print_char('-');
+                t = (int16_t)(-t);
+            }
+            print_dec_u16((uint16_t)(t / 10));
+            print_char('.');
             print_char((char)('0' + (t % 10)));
-            log_str(",0x"); print_hex8(rec.switches);
+            log_str(",0x");
+            print_hex8(rec.switches);
             e68Println("");
         } else {
-            log_str("  #"); print_dec3(idx + 1);
-            log_str(" ["); log_str(rlog_trigger_name(rec.trigger));
-            log_str("] 20"); print_dec2(rec.year); print_char('-');
-            print_dec2(rec.month); print_char('-'); print_dec2(rec.day);
-            print_char(' '); print_dec2(rec.hours); print_char(':');
-            print_dec2(rec.minutes); print_char(':'); print_dec2(rec.seconds);
-            log_str(" | "); print_temp_tenths(t);
-            log_str(" | SW=0x"); print_hex8(rec.switches);
+            log_str("  #");
+            print_dec3(idx + 1);
+            log_str(" [");
+            log_str(rlog_trigger_name(rec.trigger));
+            log_str("] 20");
+            print_dec2(rec.year);
+            print_char('-');
+            print_dec2(rec.month);
+            print_char('-');
+            print_dec2(rec.day);
+            print_char(' ');
+            print_dec2(rec.hours);
+            print_char(':');
+            print_dec2(rec.minutes);
+            print_char(':');
+            print_dec2(rec.seconds);
+            log_str(" | ");
+            print_temp_tenths(t);
+            log_str(" | SW=0x");
+            print_hex8(rec.switches);
             e68Println("");
         }
     }
@@ -160,7 +207,7 @@ static bool tsr_rtc_active(void) {
 }
 
 void cmd_logger(void) {
-    static const uint16_t presets[] = { 2, 5, 10, 30, 60, 300 };
+    static const uint16_t presets[] = {2, 5, 10, 30, 60, 300};
     uint8_t preset_idx = 2;
     uint16_t period_sec = 10;
     uint16_t record_count = 0;
@@ -168,8 +215,8 @@ void cmd_logger(void) {
     bool log_on_sw = true;
 
     rpar_init();
-	rdelay_calibrate();
-	ri2c_init();
+    rdelay_calibrate();
+    ri2c_init();
     ds1307_set_sqw(true);
 
     uint8_t sw_prev = rpar_read_a();
@@ -184,7 +231,10 @@ void cmd_logger(void) {
     uint8_t rom[8];
     if (ds18b20_read_rom(rom)) {
         log_str("1-Wire DS18B20 ROM: ");
-        for (int i = 0; i < 8; i++) { print_hex8(rom[i]); print_char(' '); }
+        for (int i = 0; i < 8; i++) {
+            print_hex8(rom[i]);
+            print_char(' ');
+        }
         e68Println("[CRC OK]");
     } else {
         e68Println("1-Wire DS18B20: Not detected on Pin 23");
@@ -195,9 +245,8 @@ void cmd_logger(void) {
     e68Println("");
 
     bool use_tsr_rtc = tsr_rtc_active();
-    e68Println(use_tsr_rtc
-               ? "RTC Timer Source  : Resident 1Hz IRQ2 Counter (0x000003F4)"
-               : "RTC Timer Source  : 100Hz System Tick Fallback (0x0000040C)");
+    e68Println(use_tsr_rtc ? "RTC Timer Source  : Resident 1Hz IRQ2 Counter (0x000003F4)"
+                           : "RTC Timer Source  : 100Hz System Tick Fallback (0x0000040C)");
 
     log_str("24C32 EEPROM Log  : ");
     print_dec_u16(record_count);
@@ -222,16 +271,16 @@ void cmd_logger(void) {
     while (true) {
         if (mcCheckchar()) {
             char ch = (char)mcReadchar();
-	    /* Inside cmd_logger() loop: track exact DS1307 RTC seconds */
-	    ds1307_time_t clk_now;
-	    uint8_t prev_rtc_sec = 0xFF;
-	    if (ds1307_get_time(&clk_now)) {
-	        prev_rtc_sec = clk_now.seconds;
-	    }
+            /* Inside cmd_logger() loop: track exact DS1307 RTC seconds */
+            ds1307_time_t clk_now;
+            uint8_t prev_rtc_sec = 0xFF;
+            if (ds1307_get_time(&clk_now)) {
+                prev_rtc_sec = clk_now.seconds;
+            }
             if (ch == 'q' || ch == 'Q') {
                 e68Println("Exiting logger -> returning to 030> monitor.");
                 return;
-//            }
+                //            }
 
             } else if (ch == 'm' || ch == 'M' || ch == ' ') {
                 (void)log_sample(&record_count, RLOG_TRIG_MANUAL, led_count_mode);
@@ -239,18 +288,24 @@ void cmd_logger(void) {
                 period_sec += 5;
                 sec_accum = 0;
                 (void)rlog_save_period(period_sec);
-                log_str("  Period: "); print_dec_u16(period_sec); e68Println("s");
+                log_str("  Period: ");
+                print_dec_u16(period_sec);
+                e68Println("s");
             } else if (ch == '-') {
                 if (period_sec > 2) period_sec = (period_sec > 6) ? (period_sec - 5) : 2;
                 sec_accum = 0;
                 (void)rlog_save_period(period_sec);
-                log_str("  Period: "); print_dec_u16(period_sec); e68Println("s");
+                log_str("  Period: ");
+                print_dec_u16(period_sec);
+                e68Println("s");
             } else if (ch == 'p' || ch == 'P') {
                 preset_idx = (uint8_t)((preset_idx + 1) % 6);
                 period_sec = presets[preset_idx];
                 sec_accum = 0;
                 (void)rlog_save_period(period_sec);
-                log_str("  Preset period: "); print_dec_u16(period_sec); e68Println("s");
+                log_str("  Preset period: ");
+                print_dec_u16(period_sec);
+                e68Println("s");
             } else if (ch == 'l' || ch == 'L') {
                 led_count_mode = !led_count_mode;
                 update_leds(record_count, led_count_mode);

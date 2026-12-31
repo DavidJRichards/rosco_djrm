@@ -5,60 +5,53 @@
 #include <machine.h>
 #include "xosera_m68k_api.h"
 
-#define SCR_W        320
-#define SCR_H        240
-#define CENTER_X     160
-#define CENTER_Y     120
-#define RADIUS       96
-#define RADIUS_SQ    (RADIUS * RADIUS)
-#define SCOPE_X0     (CENTER_X - RADIUS)
-#define SCOPE_Y0     (CENTER_Y - RADIUS)
-#define SCOPE_W      (RADIUS * 2)
-#define SCOPE_H      (RADIUS * 2)
+#define SCR_W 320
+#define SCR_H 240
+#define CENTER_X 160
+#define CENTER_Y 120
+#define RADIUS 96
+#define RADIUS_SQ (RADIUS * RADIUS)
+#define SCOPE_X0 (CENTER_X - RADIUS)
+#define SCOPE_Y0 (CENTER_Y - RADIUS)
+#define SCOPE_W (RADIUS * 2)
+#define SCOPE_H (RADIUS * 2)
 #define CIRCLE_STEPS 384
 
 typedef struct {
     uint8_t r;
-    uint8_t hex_theta;    /* 0..63 (6-point, 60-deg) */
-    uint8_t oct_theta;    /* 0..47 (8-point, 45-deg) */
-    uint8_t dodec_theta;  /* 0..31 (12-point, 30-deg) */
+    uint8_t hex_theta;   /* 0..63 (6-point, 60-deg) */
+    uint8_t oct_theta;   /* 0..47 (8-point, 45-deg) */
+    uint8_t dodec_theta; /* 0..31 (12-point, 30-deg) */
 } full_px_t;
 
-static int32_t   sin_lut[CIRCLE_STEPS];
-static uint8_t   tex_buf[SCR_W * SCR_H];
-static uint8_t   fb_buf[SCR_W * SCR_H];
+static int32_t sin_lut[CIRCLE_STEPS];
+static uint8_t tex_buf[SCR_W * SCR_H];
+static uint8_t fb_buf[SCR_W * SCR_H];
 static full_px_t full_lut[SCOPE_W * SCOPE_H];
-static int32_t   wedge_cos[64];
-static int32_t   wedge_sin[64];
+static int32_t wedge_cos[64];
+static int32_t wedge_sin[64];
 
-static const uint16_t ansi_colors[16] = {
-    0x0000, 0x000a, 0x00a0, 0x00aa, 0x0a00, 0x0a0a, 0x0aa0, 0x0aaa,
-    0x0555, 0x055f, 0x05f5, 0x05ff, 0x0f55, 0x0f5f, 0x0ff5, 0x0fff
-};
+static const uint16_t ansi_colors[16] = {0x0000, 0x000a, 0x00a0, 0x00aa, 0x0a00, 0x0a0a, 0x0aa0, 0x0aaa,
+                                         0x0555, 0x055f, 0x05f5, 0x05ff, 0x0f55, 0x0f5f, 0x0ff5, 0x0fff};
 
 /* Exact 97-entry quarter-wave sine table (0..90 deg in 384-step circle, 16.16 fixed-point) */
 static const int32_t SIN_Q1[97] = {
-        0,  1072,  2144,  3216,  4286,  5356,  6424,  7490,  8555,  9616, 10676, 11732,
-    12785, 13835, 14881, 15924, 16962, 17996, 19024, 20048, 21066, 22078, 23085, 24085,
-    25080, 26067, 27048, 28021, 28987, 29946, 30896, 31838, 32768, 33696, 34612, 35519,
-    36410, 37298, 38176, 39040, 39898, 40746, 41582, 42404, 43220, 44024, 44816, 45596,
-    46341, 47118, 47858, 48586, 49302, 50004, 50692, 51368, 52030, 52678, 53312, 53932,
-    54538, 55130, 55706, 56268, 56756, 57348, 57866, 58368, 58854, 59326, 59782, 60222,
-    60646, 61054, 61446, 61822, 62182, 62526, 62854, 63166, 63460, 63738, 64000, 64246,
-    64474, 64686, 64882, 65060, 65222, 65366, 65494, 65606, 65536, 65536, 65536, 65536,
-    65536
-};
+    0,     1072,  2144,  3216,  4286,  5356,  6424,  7490,  8555,  9616,  10676, 11732, 12785, 13835,
+    14881, 15924, 16962, 17996, 19024, 20048, 21066, 22078, 23085, 24085, 25080, 26067, 27048, 28021,
+    28987, 29946, 30896, 31838, 32768, 33696, 34612, 35519, 36410, 37298, 38176, 39040, 39898, 40746,
+    41582, 42404, 43220, 44024, 44816, 45596, 46341, 47118, 47858, 48586, 49302, 50004, 50692, 51368,
+    52030, 52678, 53312, 53932, 54538, 55130, 55706, 56268, 56756, 57348, 57866, 58368, 58854, 59326,
+    59782, 60222, 60646, 61054, 61446, 61822, 62182, 62526, 62854, 63166, 63460, 63738, 64000, 64246,
+    64474, 64686, 64882, 65060, 65222, 65366, 65494, 65606, 65536, 65536, 65536, 65536, 65536};
 
-static const uint8_t ATAN_OCT[49] = {
-     0,  1,  3,  4,  5,  6,  8,  9, 10, 11, 13, 14, 15, 16, 17, 19,
-    20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
-    36, 37, 37, 38, 39, 40, 41, 42, 42, 43, 44, 45, 45, 46, 47, 47, 48
-};
+static const uint8_t ATAN_OCT[49] = {0,  1,  3,  4,  5,  6,  8,  9,  10, 11, 13, 14, 15, 16, 17, 19, 20,
+                                     21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
+                                     37, 38, 39, 40, 41, 42, 42, 43, 44, 45, 45, 46, 47, 47, 48};
 
 static void build_sin_lut(void) {
     for (int i = 0; i < 96; i++) {
-        sin_lut[i]       =  SIN_Q1[i];
-        sin_lut[96 + i]  =  SIN_Q1[96 - i];
+        sin_lut[i] = SIN_Q1[i];
+        sin_lut[96 + i] = SIN_Q1[96 - i];
         sin_lut[192 + i] = -SIN_Q1[i];
         sin_lut[288 + i] = -SIN_Q1[96 - i];
     }
@@ -88,7 +81,7 @@ __attribute__((noinline)) static int int_atan2_384(int y, int x) {
     } else {
         uint32_t idx = (ax * 48U + (ay >> 1)) / ay;
         if (idx > 48U) idx = 48U;
-        oct = 96U - ATAN_OCT[idx];   /* 90 deg (96 steps) minus angle from Y-axis */
+        oct = 96U - ATAN_OCT[idx]; /* 90 deg (96 steps) minus angle from Y-axis */
     }
 
     int ang;
@@ -170,32 +163,32 @@ static void run_serial_diagnostics(void) {
     char buf[96];
     mcPrintln("=== KALEIDOSCOPE MATH DIAGNOSTIC ===");
 
-    int test_angles[] = { 0, 32, 64, 96, 128, 192, 288 };
+    int test_angles[] = {0, 32, 64, 96, 128, 192, 288};
     for (int i = 0; i < 7; i++) {
         int a = test_angles[i];
-        snprintf(buf, sizeof(buf), "step %3d (%3d deg): sin=%7ld  cos=%7ld",
-                 a, (a * 360) / 384, (long)fp_sin(a), (long)fp_cos(a));
+        snprintf(buf, sizeof(buf), "step %3d (%3d deg): sin=%7ld  cos=%7ld", a, (a * 360) / 384, (long)fp_sin(a),
+                 (long)fp_cos(a));
         mcPrintln(buf);
     }
 
     mcPrintln("--- 12 Clock Directions (dy, dx) -> theta (0..383) & hex_theta (0..63) ---");
     for (int k = 0; k < 12; k++) {
-        int a  = k * 32; /* Every 30 degrees */
+        int a = k * 32; /* Every 30 degrees */
         int dx = (int)((fp_cos(a) * 50) >> 16);
         int dy = (int)((fp_sin(a) * 50) >> 16);
         int th = int_atan2_384(dy, dx);
         int hs = th >> 6;
         int hl = th & 63;
         int ht = (hs & 1) ? (63 - hl) : hl;
-        snprintf(buf, sizeof(buf), "k=%2d (%3d deg) dx=%3d dy=%3d -> theta=%3d  hex_sec=%d hex_theta=%2d",
-                 k, k * 30, dx, dy, th, hs, ht);
+        snprintf(buf, sizeof(buf), "k=%2d (%3d deg) dx=%3d dy=%3d -> theta=%3d  hex_sec=%d hex_theta=%2d", k, k * 30,
+                 dx, dy, th, hs, ht);
         mcPrintln(buf);
     }
 }
 
 static void init_gfx_8bpp(uint16_t *orig_w, uint16_t *orig_tc) {
     xv_prep();
-    *orig_w  = xosera_vid_width();
+    *orig_w = xosera_vid_width();
     *orig_tc = xreg_getw(PA_TILE_CTRL);
     if (xosera_vid_width() != 640) xosera_init(XINIT_CONFIG_640x480);
 
@@ -222,7 +215,8 @@ static void init_gfx_8bpp(uint16_t *orig_w, uint16_t *orig_tc) {
     xm_setbl(SYS_CTRL, 0x0F);
     xm_setw(WR_INCR, 0x0001);
     xm_setw(WR_ADDR, 0x0000);
-    for (uint32_t i = 0; i < (SCR_W * SCR_H) / 2; i++) xm_setw(DATA, 0x0000);
+    for (uint32_t i = 0; i < (SCR_W * SCR_H) / 2; i++)
+        xm_setw(DATA, 0x0000);
     memset(fb_buf, 0, sizeof(fb_buf));
 
     xreg_setw(PA_TILE_CTRL, 0x000F);
@@ -254,8 +248,10 @@ static void restore_console(uint16_t orig_w, uint16_t orig_tc) {
     xreg_setw(PA_LINE_LEN, xosera_vid_width() / 8);
     xreg_setw(PB_GFX_CTRL, 0x0080);
     xmem_setw_next_addr(XR_COLOR_A_ADDR);
-    for (uint16_t i = 0; i < 16; i++) xmem_setw_next(ansi_colors[i]);
-    while (mcCheckchar()) mcReadchar();
+    for (uint16_t i = 0; i < 16; i++)
+        xmem_setw_next(ansi_colors[i]);
+    while (mcCheckchar())
+        mcReadchar();
     printf("\033c");
     if ((orig_tc & 0x000F) == 0x0007) printf("\033)\033[2J\033[H");
 }
@@ -274,17 +270,28 @@ static void render_frame(int angle, uint8_t sym_mode) {
         uint8_t *dst = &fb_buf[(SCOPE_Y0 + py) * SCR_W + SCOPE_X0];
         for (int px = 0; px < SCOPE_W; px++, p++) {
             uint8_t r = p->r;
-            if (r == 255) { dst++; continue; }
-            if (r >= RADIUS - 2) { *dst++ = rim_col; continue; }
+            if (r == 255) {
+                dst++;
+                continue;
+            }
+            if (r >= RADIUS - 2) {
+                *dst++ = rim_col;
+                continue;
+            }
 
-            uint8_t t = (sym_mode == 0) ? p->hex_theta :
-                        (sym_mode == 1) ? p->oct_theta : p->dodec_theta;
+            uint8_t t = (sym_mode == 0) ? p->hex_theta : (sym_mode == 1) ? p->oct_theta : p->dodec_theta;
 
             /* Sample centered at (160, 120) so (tu, tv) never hits 0 boundary */
             int tu = 160 + (int)((r * wedge_cos[t]) >> 16);
             int tv = 120 + (int)((r * wedge_sin[t]) >> 16);
-            if (tu < 0) tu = 0; else if (tu >= SCR_W) tu = SCR_W - 1;
-            if (tv < 0) tv = 0; else if (tv >= SCR_H) tv = SCR_H - 1;
+            if (tu < 0)
+                tu = 0;
+            else if (tu >= SCR_W)
+                tu = SCR_W - 1;
+            if (tv < 0)
+                tv = 0;
+            else if (tv >= SCR_H)
+                tv = SCR_H - 1;
 
             *dst++ = tex_buf[tv * SCR_W + tu];
         }
@@ -297,7 +304,8 @@ static void render_frame(int angle, uint8_t sym_mode) {
     for (int py = SCOPE_Y0; py < SCOPE_Y0 + SCOPE_H; py++) {
         xm_setw(WR_ADDR, (uint16_t)(py * (SCR_W / 2) + (SCOPE_X0 / 2)));
         const uint16_t *wptr = (const uint16_t *)(const void *)&fb_buf[py * SCR_W + SCOPE_X0];
-        for (uint16_t i = 0; i < SCOPE_W / 2; i++) xm_setw(DATA, *wptr++);
+        for (uint16_t i = 0; i < SCOPE_W / 2; i++)
+            xm_setw(DATA, *wptr++);
     }
 }
 
@@ -319,7 +327,10 @@ int kmain(void) {
 
         while (mcCheckchar()) {
             char c = (char)mcReadchar();
-            if (c == 'q' || c == 'Q') { restore_console(orig_w, orig_tc); return 0; }
+            if (c == 'q' || c == 'Q') {
+                restore_console(orig_w, orig_tc);
+                return 0;
+            }
             if (c == '1') sym_mode = 0;
             if (c == '2') sym_mode = 1;
             if (c == '3') sym_mode = 2;

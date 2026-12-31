@@ -9,7 +9,7 @@
 #include "rosco_ds18b20.h"
 #include "rosco_delay.h"
 
-#define ROM_LEN     8
+#define ROM_LEN 8
 #define I2C_BUF_LEN 32
 
 static void print_dec2(uint8_t v) {
@@ -78,13 +78,13 @@ void cmd_i2cw(char *args) {
 void cmd_rtc(char *args) {
     if (!check_exp_board()) return;
     uint32_t yy, mm, dd, hh, mi, ss;
-    if (parse_hex(&args, &yy) && parse_hex(&args, &mm) && parse_hex(&args, &dd) &&
-        parse_hex(&args, &hh) && parse_hex(&args, &mi) && parse_hex(&args, &ss)) {
+    if (parse_hex(&args, &yy) && parse_hex(&args, &mm) && parse_hex(&args, &dd) && parse_hex(&args, &hh) &&
+        parse_hex(&args, &mi) && parse_hex(&args, &ss)) {
         ds1307_time_t t;
-        t.year    = (uint8_t)(((yy >> 4) * 10) + (yy & 0x0F));
-        t.month   = (uint8_t)(((mm >> 4) * 10) + (mm & 0x0F));
-        t.day     = (uint8_t)(((dd >> 4) * 10) + (dd & 0x0F));
-        t.hours   = (uint8_t)(((hh >> 4) * 10) + (hh & 0x0F));
+        t.year = (uint8_t)(((yy >> 4) * 10) + (yy & 0x0F));
+        t.month = (uint8_t)(((mm >> 4) * 10) + (mm & 0x0F));
+        t.day = (uint8_t)(((dd >> 4) * 10) + (dd & 0x0F));
+        t.hours = (uint8_t)(((hh >> 4) * 10) + (hh & 0x0F));
         t.minutes = (uint8_t)(((mi >> 4) * 10) + (mi & 0x0F));
         t.seconds = (uint8_t)(((ss >> 4) * 10) + (ss & 0x0F));
         if (!ds1307_set_time(&t)) {
@@ -98,10 +98,19 @@ void cmd_rtc(char *args) {
         e68Println("RTC read failed.");
         return;
     }
-    e68Print("20"); print_dec2(now.year); print_char('-');
-    print_dec2(now.month); print_char('-'); print_dec2(now.day); print_char(' ');
-    print_dec2(now.hours); print_char(':'); print_dec2(now.minutes); print_char(':');
-    print_dec2(now.seconds); e68Println("");
+    e68Print("20");
+    print_dec2(now.year);
+    print_char('-');
+    print_dec2(now.month);
+    print_char('-');
+    print_dec2(now.day);
+    print_char(' ');
+    print_dec2(now.hours);
+    print_char(':');
+    print_dec2(now.minutes);
+    print_char(':');
+    print_dec2(now.seconds);
+    e68Println("");
 }
 
 void cmd_ee24(char *args) {
@@ -123,15 +132,17 @@ void cmd_ee24(char *args) {
             e68Println("EEPROM read failed.");
             return;
         }
-        e68Print("0x"); print_hex8(b); e68Println("");
+        e68Print("0x");
+        print_hex8(b);
+        e68Println("");
     }
 }
 
 void cmd_temp(void) {
     if (!check_exp_board()) return;
     int16_t tenths = 0;
-	rdelay_calibrate();
-	ri2c_init();
+    rdelay_calibrate();
+    ri2c_init();
     if (!ds18b20_read_temp_tenths(&tenths)) {
         e68Println("DS18B20 read failed.");
         return;
@@ -141,7 +152,7 @@ void cmd_temp(void) {
         tenths = (int16_t)-tenths;
     }
     uint8_t whole = (uint8_t)(tenths / 10);
-    uint8_t frac  = (uint8_t)(tenths % 10);
+    uint8_t frac = (uint8_t)(tenths % 10);
     if (whole >= 100) print_char('0' + (char)(whole / 100));
     print_dec2((uint8_t)(whole % 100));
     print_char('.');

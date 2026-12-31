@@ -9,11 +9,11 @@
 #include "forth_scr_edit.h"
 #include "xtui_rom_api.h"
 
-#define SCR_FILE_PATH   "/FORTH.SCR"
-#define SCR_LINES       16
-#define SCR_COLS        64
+#define SCR_FILE_PATH "/FORTH.SCR"
+#define SCR_LINES 16
+#define SCR_COLS 64
 #define SCR_BLOCK_BYTES 1024U
-#define SCR_FILE_STRIDE 1040U  /* 16 lines * (64 ASCII chars + '\n') */
+#define SCR_FILE_STRIDE 1040U /* 16 lines * (64 ASCII chars + '\n') */
 
 #define VDB_XOSERA_BASE_ADDR 0x0000117CUL
 
@@ -63,7 +63,6 @@ void forth_bye(void) {
     prog_exit();
 }
 
-
 /* Open a plain text .FTH file (counted FORTH string at cstr) for INCLUDE streaming */
 void forth_include_open(const uint8_t *counted_name) {
     if (inc_file) {
@@ -107,11 +106,13 @@ int16_t forth_include_getchar(void) {
 static uint8_t read_edit_key(void) {
     uint8_t ch = (uint8_t)mcInputchar();
     if (ch != 0x1B) return ch;
-    for (int w = 0; w < 20 && !mcCheckInput(); w++) mcBusywait(500);
+    for (int w = 0; w < 20 && !mcCheckInput(); w++)
+        mcBusywait(500);
     if (!mcCheckInput()) return 0x1B; /* Plain Esc */
     uint8_t b1 = (uint8_t)mcInputchar();
     if (b1 == '[') {
-        for (int w = 0; w < 20 && !mcCheckInput(); w++) mcBusywait(500);
+        for (int w = 0; w < 20 && !mcCheckInput(); w++)
+            mcBusywait(500);
         if (mcCheckInput()) {
             uint8_t b2 = (uint8_t)mcInputchar();
             if (b2 == 'A') return 0x81; /* Up */
@@ -121,21 +122,20 @@ static uint8_t read_edit_key(void) {
             if (b2 == 'H') return 0x85; /* Home */
             if (b2 == 'F') return 0x86; /* End */
             if (b2 >= '1' && b2 <= '6') {
-                for (int w = 0; w < 20 && !mcCheckInput(); w++) mcBusywait(500);
+                for (int w = 0; w < 20 && !mcCheckInput(); w++)
+                    mcBusywait(500);
                 if (mcCheckInput()) (void)mcInputchar(); /* Consume '~' */
-                if (b2 == '1') return 0x85; /* Home */
-                if (b2 == '3') return 0x87; /* Forward Delete */
-                if (b2 == '4') return 0x86; /* End */
+                if (b2 == '1') return 0x85;              /* Home */
+                if (b2 == '3') return 0x87;              /* Forward Delete */
+                if (b2 == '4') return 0x86;              /* End */
             }
         }
     }
     return 0;
 }
 
-
 /* Reserve 0x00002100..0x00007FFF inside .bss so C/libsdfat never overlaps fig-FORTH */
-__attribute__((section(".forth_arena"), used))
-static uint8_t forth_low_arena[0x5F00];
+__attribute__((section(".forth_arena"), used)) static uint8_t forth_low_arena[0x5F00];
 
 extern uint8_t forth_arena_pad[];
 extern const uint8_t f68k_core_bin[];
@@ -158,12 +158,12 @@ int kmain(void) {
     vecs[4] = (uint32_t)(uintptr_t)forth_bye;
 
     /* Flush 68030 I-Cache & D-Cache before jumping to 0x00002100 */
-    __asm__ volatile (
-        "movec %%cacr, %%d0\n\t"
-        "ori.l #0x0808, %%d0\n\t"
-        "movec %%d0, %%cacr\n\t"
-        : : : "d0", "memory"
-    );
+    __asm__ volatile("movec %%cacr, %%d0\n\t"
+                     "ori.l #0x0808, %%d0\n\t"
+                     "movec %%d0, %%cacr\n\t"
+                     :
+                     :
+                     : "d0", "memory");
 
     void (*volatile entry)(void) = (void (*)(void))0x00002100UL;
     entry();

@@ -9,4 +9,3 @@ bool lookup_rosco_symbol(const char *name, uint32_t *addr_out);
 void cmd_syms(char *args);
 
 #endif
-

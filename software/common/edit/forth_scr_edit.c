@@ -14,13 +14,15 @@ static bool scr_ensure_sd(void) {
 }
 
 static void scr_byte_memmove(void *dst, const void *src, size_t n) {
-    uint8_t       *d = (uint8_t *)dst;
+    uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
     if (d == s || n == 0) return;
     if (d < s) {
-        for (size_t i = 0; i < n; i++) d[i] = s[i];
+        for (size_t i = 0; i < n; i++)
+            d[i] = s[i];
     } else {
-        for (size_t i = n; i > 0; i--) d[i - 1] = s[i - 1];
+        for (size_t i = n; i > 0; i--)
+            d[i - 1] = s[i - 1];
     }
 }
 
@@ -66,7 +68,8 @@ void forth_rw_block_file(const char *scr_path, uint8_t *addr, uint16_t blk, uint
     /* Extend file with space-padded 1040-byte screens if writing beyond current EOF */
     if (fsz < offset) {
         memset(disk_blk, ' ', FORTH_SCR_FILE_STRIDE);
-        for (int r = 0; r < FORTH_SCR_LINES; r++) disk_blk[r * 65 + 64] = '\n';
+        for (int r = 0; r < FORTH_SCR_LINES; r++)
+            disk_blk[r * 65 + 64] = '\n';
         fl_fseek(f, fsz, SEEK_SET);
         while (fsz < offset) {
             fl_fwrite(disk_blk, 1, FORTH_SCR_FILE_STRIDE, f);
@@ -90,11 +93,13 @@ void forth_rw_block_file(const char *scr_path, uint8_t *addr, uint16_t blk, uint
 static uint8_t scr_read_key(void) {
     uint8_t ch = (uint8_t)mcInputchar();
     if (ch != 0x1B) return ch;
-    for (int w = 0; w < 20 && !mcCheckInput(); w++) mcBusywait(500);
+    for (int w = 0; w < 20 && !mcCheckInput(); w++)
+        mcBusywait(500);
     if (!mcCheckInput()) return 0x1B; /* Plain Esc */
     uint8_t b1 = (uint8_t)mcInputchar();
     if (b1 == '[') {
-        for (int w = 0; w < 20 && !mcCheckInput(); w++) mcBusywait(500);
+        for (int w = 0; w < 20 && !mcCheckInput(); w++)
+            mcBusywait(500);
         if (mcCheckInput()) {
             uint8_t b2 = (uint8_t)mcInputchar();
             if (b2 == 'A') return 0x81; /* Up */
@@ -104,13 +109,14 @@ static uint8_t scr_read_key(void) {
             if (b2 == 'H') return 0x85; /* Home */
             if (b2 == 'F') return 0x86; /* End */
             if (b2 >= '1' && b2 <= '6') {
-                for (int w = 0; w < 20 && !mcCheckInput(); w++) mcBusywait(500);
+                for (int w = 0; w < 20 && !mcCheckInput(); w++)
+                    mcBusywait(500);
                 if (mcCheckInput()) (void)mcInputchar(); /* Consume '~' */
-                if (b2 == '1') return 0x85; /* Home */
-                if (b2 == '3') return 0x87; /* Forward Delete */
-                if (b2 == '4') return 0x86; /* End */
-                if (b2 == '5') return 0x88; /* PgUp (prev screen) */
-                if (b2 == '6') return 0x89; /* PgDn (next screen) */
+                if (b2 == '1') return 0x85;              /* Home */
+                if (b2 == '3') return 0x87;              /* Forward Delete */
+                if (b2 == '4') return 0x86;              /* End */
+                if (b2 == '5') return 0x88;              /* PgUp (prev screen) */
+                if (b2 == '6') return 0x89;              /* PgDn (next screen) */
             }
         }
     }
@@ -153,7 +159,9 @@ void forth_screen_editor_file(const char *scr_path, uint16_t scr_num) {
 
         /* Top cyan bar with yellow keycaps */
         snprintf(buf, sizeof(buf),
-                 "\x1b[1;1H\x1b[0;30;46m FORTH Screen Editor (%s)  \x1b[1;33;46mCtrl+S\x1b[0;30;46m:Save  \x1b[1;33;46mPgUp/Dn\x1b[0;30;46m:Scr  \x1b[1;33;46mCtrl+K\x1b[0;30;46m:ClrLn  \x1b[1;33;46mEsc\x1b[0;30;46m:Exit   \x1b[0m",
+                 "\x1b[1;1H\x1b[0;30;46m FORTH Screen Editor (%s)  \x1b[1;33;46mCtrl+S\x1b[0;30;46m:Save  "
+                 "\x1b[1;33;46mPgUp/Dn\x1b[0;30;46m:Scr  \x1b[1;33;46mCtrl+K\x1b[0;30;46m:ClrLn  "
+                 "\x1b[1;33;46mEsc\x1b[0;30;46m:Exit   \x1b[0m",
                  path);
         mcPrint(buf);
 
@@ -181,7 +189,8 @@ void forth_screen_editor_file(const char *scr_path, uint16_t scr_num) {
 
         /* Bottom cyan status bar */
         snprintf(buf, sizeof(buf),
-                 "\x1b[22;1H\x1b[0;30;46m SCR:%u  Line:%02d  Col:%02d  Mode:%s  \x1b[1;33;46mCtrl+I\x1b[0;30;46m:Ins/Ovr  Arrows/Home/End/BS/Del       \x1b[0m",
+                 "\x1b[22;1H\x1b[0;30;46m SCR:%u  Line:%02d  Col:%02d  Mode:%s  "
+                 "\x1b[1;33;46mCtrl+I\x1b[0;30;46m:Ins/Ovr  Arrows/Home/End/BS/Del       \x1b[0m",
                  (unsigned)scr_num, cur_r, cur_c, ins_mode ? "INS" : "OVR");
         mcPrint(buf);
 
@@ -211,8 +220,10 @@ void forth_screen_editor_file(const char *scr_path, uint16_t scr_num) {
                 if (ans == 'y' || ans == 'Y') scr_save_grid(path, scr_num, grid);
                 mcPrint("\x1b[24;1H\x1b[2K");
             }
-            if (k == 0x88 && scr_num > 0) scr_num--;
-            else if (k == 0x89) scr_num++;
+            if (k == 0x88 && scr_num > 0)
+                scr_num--;
+            else if (k == 0x89)
+                scr_num++;
             scr_load_grid(path, scr_num, grid);
             cur_r = 0;
             cur_c = 0;
@@ -222,19 +233,31 @@ void forth_screen_editor_file(const char *scr_path, uint16_t scr_num) {
         } else if (k == 0x82) { /* Down */
             if (cur_r < FORTH_SCR_LINES - 1) cur_r++;
         } else if (k == 0x83) { /* Right */
-            if (cur_c < FORTH_SCR_COLS - 1) cur_c++;
-            else if (cur_r < FORTH_SCR_LINES - 1) { cur_r++; cur_c = 0; }
+            if (cur_c < FORTH_SCR_COLS - 1)
+                cur_c++;
+            else if (cur_r < FORTH_SCR_LINES - 1) {
+                cur_r++;
+                cur_c = 0;
+            }
         } else if (k == 0x84) { /* Left */
-            if (cur_c > 0) cur_c--;
-            else if (cur_r > 0) { cur_r--; cur_c = FORTH_SCR_COLS - 1; }
+            if (cur_c > 0)
+                cur_c--;
+            else if (cur_r > 0) {
+                cur_r--;
+                cur_c = FORTH_SCR_COLS - 1;
+            }
         } else if (k == 0x85) { /* Home */
             cur_c = 0;
         } else if (k == 0x86) { /* End */
             int last = FORTH_SCR_COLS - 1;
-            while (last > 0 && grid[cur_r][last] == ' ') last--;
+            while (last > 0 && grid[cur_r][last] == ' ')
+                last--;
             cur_c = (grid[cur_r][last] == ' ') ? 0 : (last < FORTH_SCR_COLS - 1 ? last + 1 : last);
         } else if (k == '\r' || k == '\n') {
-            if (cur_r < FORTH_SCR_LINES - 1) { cur_r++; cur_c = 0; }
+            if (cur_r < FORTH_SCR_LINES - 1) {
+                cur_r++;
+                cur_c = 0;
+            }
         } else if (k == 0x08 || k == 0x7F) { /* Backspace / Rubout */
             if (cur_c > 0) {
                 cur_c--;
@@ -252,8 +275,12 @@ void forth_screen_editor_file(const char *scr_path, uint16_t scr_num) {
             }
             grid[cur_r][cur_c] = (char)k;
             modified = true;
-            if (cur_c < FORTH_SCR_COLS - 1) cur_c++;
-            else if (cur_r < FORTH_SCR_LINES - 1) { cur_r++; cur_c = 0; }
+            if (cur_c < FORTH_SCR_COLS - 1)
+                cur_c++;
+            else if (cur_r < FORTH_SCR_LINES - 1) {
+                cur_r++;
+                cur_c = 0;
+            }
         }
     }
 

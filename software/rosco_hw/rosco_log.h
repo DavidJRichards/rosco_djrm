@@ -4,19 +4,19 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define RLOG_MAGIC_0        0x52  /* 'R' */
-#define RLOG_MAGIC_1        0x33  /* '3' (8-byte packed format) */
-#define RLOG_HDR_ADDR       0x0000
-#define RLOG_DATA_BASE      0x0008
-#define RLOG_REC_SIZE       8
-#define RLOG_MAX_RECS       511
+#define RLOG_MAGIC_0 0x52 /* 'R' */
+#define RLOG_MAGIC_1 0x33 /* '3' (8-byte packed format) */
+#define RLOG_HDR_ADDR 0x0000
+#define RLOG_DATA_BASE 0x0008
+#define RLOG_REC_SIZE 8
+#define RLOG_MAX_RECS 511
 #define RLOG_DEFAULT_PERIOD 10
 
-#define RLOG_TRIG_BOOT      0
-#define RLOG_TRIG_TIMER     1
-#define RLOG_TRIG_BUTTON    2
-#define RLOG_TRIG_SWITCH    3
-#define RLOG_TRIG_MANUAL    4
+#define RLOG_TRIG_BOOT 0
+#define RLOG_TRIG_TIMER 1
+#define RLOG_TRIG_BUTTON 2
+#define RLOG_TRIG_SWITCH 3
+#define RLOG_TRIG_MANUAL 4
 
 typedef struct {
     uint8_t year;

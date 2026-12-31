@@ -2,9 +2,9 @@
 #include "rosco_delay.h"
 
 #define SERIAL_PORT_PTR ((volatile uint8_t *)0x00F00043)
-#define I2C_SDA         0x01
-#define I2C_SCL         0x02
-#define OW_IDLE         0x04  /* Keep 1-Wire Pin 23 released HIGH */
+#define I2C_SDA 0x01
+#define I2C_SCL 0x02
+#define OW_IDLE 0x04 /* Keep 1-Wire Pin 23 released HIGH */
 
 static void ri2c_delay(void) {
     rdelay_us(5); /* ~90-100 kHz Standard-Mode I2C at any CPU clock */
@@ -66,9 +66,7 @@ uint8_t ri2c_read_byte(bool ack) {
 
 bool ri2c_write_reg(uint8_t dev7, uint8_t reg, uint8_t val) {
     ri2c_start();
-    bool ok = ri2c_write_byte((uint8_t)(dev7 << 1)) &&
-              ri2c_write_byte(reg) &&
-              ri2c_write_byte(val);
+    bool ok = ri2c_write_byte((uint8_t)(dev7 << 1)) && ri2c_write_byte(reg) && ri2c_write_byte(val);
     ri2c_stop();
     return ok;
 }
@@ -97,4 +95,3 @@ bool ri2c_probe(uint8_t addr7) {
     ri2c_stop();
     return ack;
 }
-

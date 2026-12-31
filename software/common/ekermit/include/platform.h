@@ -13,11 +13,10 @@
  * ------------------------------------------------------------
  */
 
-
 #ifndef IBUFLEN
-#define IBUFLEN  8192			/* File input buffer size */
-#endif /* IBUFLEN */
+#define IBUFLEN 8192 /* File input buffer size */
+#endif               /* IBUFLEN */
 
 #ifndef OBUFLEN
-#define OBUFLEN  512           /* File output buffer size */
-#endif /* OBUFLEN */
+#define OBUFLEN 512 /* File output buffer size */
+#endif              /* OBUFLEN */

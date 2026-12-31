@@ -8,13 +8,13 @@
 #include "sdload.h"
 
 #define DEFAULT_LOAD_ADDR 0x00028000UL
-#define MAX_PATH_LEN      64
+#define MAX_PATH_LEN 64
 
-//extern uint8_t _start[]; /* Linker symbol at base of memmon in RAM */
+// extern uint8_t _start[]; /* Linker symbol at base of memmon in RAM */
 
 static uint32_t detect_ram_top(void) {
     uint32_t sp;
-    __asm__ volatile ("move.l %%sp, %0" : "=r"(sp));
+    __asm__ volatile("move.l %%sp, %0" : "=r"(sp));
     return (sp + 0xFFFFUL) & ~0xFFFFUL;
 }
 
@@ -49,7 +49,7 @@ bool load_sd_binary(const char *raw_name, uint32_t load_addr) {
     path[i] = '\0';
 
     uint32_t current_sp = 0;
-    __asm__ volatile ("move.l %%sp, %0" : "=d"(current_sp));
+    __asm__ volatile("move.l %%sp, %0" : "=d"(current_sp));
     uint32_t ram_top = detect_ram_top();
     uint32_t safe_ceiling = (current_sp > 0x00020000UL) ? (current_sp - 0x4000UL) : 0x000F8000UL;
     if (load_addr < 0x00001000UL || load_addr >= safe_ceiling) {
@@ -77,8 +77,8 @@ bool load_sd_binary(const char *raw_name, uint32_t load_addr) {
     e68Println("...");
 
     uint8_t *loadptr = (uint8_t *)(uintptr_t)load_addr;
-    uint8_t *endptr  = (uint8_t *)(uintptr_t)safe_ceiling;
-    int bytes_read   = 0;
+    uint8_t *endptr = (uint8_t *)(uintptr_t)safe_ceiling;
+    int bytes_read = 0;
 
     while (loadptr < endptr && (bytes_read = fl_fread(loadptr, 1, 512, file)) > 0) {
         loadptr += bytes_read;
