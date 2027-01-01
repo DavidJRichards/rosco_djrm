@@ -4,6 +4,7 @@ SOURCES=main.c xclock_gfx.c
 EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
 EXTRA_LIBS=-lsdfat
 
+SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
 include $(XOSERA_M68K_API)/common_xosera_m68k.mk
 
 PORT     := /dev/cu.usbserial-2130
