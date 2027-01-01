@@ -5,7 +5,7 @@ ENTRY(_rom_start)
 MEMORY
 {
     ROM (rx)  : ORIGIN = 0x00E70000, LENGTH = 256K
-    RAM (rwx) : ORIGIN = 0x00028000, LENGTH = 640K
+    RAM (rwx) : ORIGIN = 0x00060000, LENGTH = 416K
 }
 
 PROVIDE(_SDB_MAGIC        = 0x00000400);
@@ -40,7 +40,7 @@ SECTIONS
         _etext = .;
     } > ROM
 
-    .data 0x00028000 : AT(_etext)
+    .data 0x00060000 : AT(_etext)
     {
         _data_start = .;
         *(.data*)

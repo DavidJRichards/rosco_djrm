@@ -17,38 +17,15 @@
 static void detect_screen_size(int *cols, int *rows) {
     *cols = 80;
     *rows = 30;
-    /* Move to bottom-right (999,999) and query XANSI cursor position ESC [ 6 n */
-    mcPrint("\x1b[999;999H\x1b[6n");
-    for (int w = 0; w < 50 && !mcCheckInput(); w++)
-        mcBusywait(500);
-    if (mcCheckInput() && (uint8_t)mcInputchar() == 0x1B) {
-        char resp[24];
-        size_t n = 0;
-        while (n + 1 < sizeof(resp)) {
-            for (int w = 0; w < 20 && !mcCheckInput(); w++)
-                mcBusywait(500);
-            if (!mcCheckInput()) break;
-            char ch = (char)mcInputchar();
-            resp[n++] = ch;
-            if (ch == 'R') break;
-        }
-        resp[n] = '\0';
-        if (resp[0] == '[') {
-            int r = 0, c = 0;
-            size_t i = 1;
-            while (resp[i] >= '0' && resp[i] <= '9')
-                r = r * 10 + (resp[i++] - '0');
-            if (resp[i] == ';') {
-                i++;
-                while (resp[i] >= '0' && resp[i] <= '9')
-                    c = c * 10 + (resp[i++] - '0');
-                if (resp[i] == 'R') {
-                    if (c >= 40 && c <= 200) *cols = c;
-                    if (r >= 15 && r <= 120) *rows = r;
-                }
-            }
-        }
+    if (*(volatile uint32_t *)VDB_XOSERA_BASE_ADDR == 0) {
+        return;
     }
+    xv_prep();
+    uint16_t vw = xreg_getw(VID_RIGHT);
+    uint16_t tc = xreg_getw(PA_TILE_CTRL);
+    uint16_t th = (uint16_t)((tc & 0x000FU) + 1U);
+    *cols = (vw >= 800U) ? 106 : 80;
+    *rows = (th <= 8U) ? 60 : 30;
 }
 
 static bool has_scr_ext(const char *path) {

@@ -1,3 +1,5 @@
+#include "mem_map.h"
+
     .section .text.romboot, "ax"
     .global _rom_start
     .global xtui_rom_api_table
@@ -31,6 +33,7 @@ xtui_rom_api_table:
     .long   xtui_rom_mon_shell          /* +0x48: mon_shell            */
 
 _rom_entry:
+    lea     ROSCO_XTUI_ROM_STACK_TOP, %sp   /* Dedicated XTUI ROM stack, safe from SDB_MEMSIZE */
     lea     _etext, %a0
     lea     _data_start, %a1
     lea     _edata, %a2
@@ -48,9 +51,9 @@ _rom_entry:
     bra.s   3b
 
 4:  movec   %cacr, %d0
-    ori.l   #0x0808, %d0        /* Flush 68030 I/D caches */
+    ori.l   #0x0808, %d0                    /* Flush 68030 I/D caches */
     movec   %d0, %cacr
 
     jsr     kmain
-    movea.l 0x00000490, %a0     /* EFP_PROG_EXIT fallback */
+    movea.l ROSCO_EFP_PROG_EXIT, %a0        /* EFP_PROG_EXIT fallback */
     jmp     (%a0)

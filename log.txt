@@ -1,0 +1,167 @@
+diff --git a/software/disasm/Makefile b/software/disasm/Makefile
+index 014da62..71ef4a3 100644
+--- a/software/disasm/Makefile
++++ b/software/disasm/Makefile
+@@ -15,7 +15,7 @@ endif
+ 
+ -include $(ROSCO_M68K_DIR)/code/software/software.mk
+ 
+-EXTRA_CFLAGS=-O1 -fsigned-char -Wno-missing-field-initializers -Wno-pedantic -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough
++EXTRA_CFLAGS=--param=min-pagesize=0 -O1 -fsigned-char -Wno-missing-field-initializers -Wno-pedantic -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough
+ EXTRA_LIBS=-leasy68k -lprintf
+ 
+ SERIAL = /dev/tty.usbserial-2130
+diff --git a/software/kaleido/Makefile b/software/kaleido/Makefile
+index 1375d8d..372fd7d 100644
+--- a/software/kaleido/Makefile
++++ b/software/kaleido/Makefile
+@@ -5,6 +5,7 @@ MOUSE_LIB=../libikbd_mouse
+ EXTRA_LIBS=$(MOUSE_LIB)/libikbd_mouse.a -lsdfat
+ EXTRA_CFLAGS+=-I$(MOUSE_LIB)/include --param=min-pagesize=0 -Wno-array-bounds
+ 
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include $(XOSERA_M68K_API)/common_xosera_m68k.mk
+ 
+ include ../common_serial.mk
+\ No newline at end of file
+diff --git a/software/math_test/Makefile b/software/math_test/Makefile
+index 6ae966b..63e491e 100644
+--- a/software/math_test/Makefile
++++ b/software/math_test/Makefile
+@@ -3,6 +3,7 @@ PROGRAM=math_test
+ SOURCES=main.c
+ EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
+ 
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include $(XOSERA_M68K_API)/common_xosera_m68k.mk
+ 
+ PORT     := /dev/cu.usbserial-2130
+diff --git a/software/memmon/Makefile b/software/memmon/Makefile
+index a8aebf1..1b20cfc 100644
+--- a/software/memmon/Makefile
++++ b/software/memmon/Makefile
+@@ -19,7 +19,7 @@ endif
+ 
+ -include $(ROSCO_M68K_DIR)/code/software/software.mk
+ 
+-EXTRA_CFLAGS=-O1 -fsigned-char -Wno-missing-field-initializers -Wno-pedantic -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough
++EXTRA_CFLAGS=--param=min-pagesize=0 -O1 -fsigned-char -Wno-missing-field-initializers -Wno-pedantic -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough
+ EXTRA_CFLAGS += -I. -I../common/mon -I$(KERM_INC) -DNODEBUG -DRECVONLY -DNO_CTRLC -DSTATIC=static \
+                 -D"debug(...)=((void)0)" -DDB_MSG=0 -DDB_LOG=0 -DDB_CHR=0 -DDB_PKT=0 \
+                 -Wno-old-style-declaration -Wno-maybe-uninitialized -Wno-unused-variable \
+@@ -61,4 +61,5 @@ MEMMON_R.BIN: memmon_rom.bin
+ romsd: MEMMON_R.BIN
+ 	$(MAKE) sd DEPLOY_BIN=MEMMON_R.BIN
+ 
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include ../common_serial.mk
+diff --git a/software/mfptest/Makefile b/software/mfptest/Makefile
+index 7f77d5e..5cf233f 100644
+--- a/software/mfptest/Makefile
++++ b/software/mfptest/Makefile
+@@ -4,6 +4,7 @@ SOURCES=main.c rosco_mfp.c
+ EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
+ 
+ #include $(ROSCO_M68K_DIR)/code/software/libs/software.mk
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include $(XOSERA_M68K_API)/common_xosera_m68k.mk
+ 
+ 
+diff --git a/software/mouse_demo/Makefile b/software/mouse_demo/Makefile
+index 5b9d35c..c0531a3 100644
+--- a/software/mouse_demo/Makefile
++++ b/software/mouse_demo/Makefile
+@@ -5,6 +5,7 @@ MOUSE_LIB=../libikbd_mouse
+ EXTRA_LIBS=$(MOUSE_LIB)/libikbd_mouse.a
+ EXTRA_CFLAGS+=-I$(MOUSE_LIB)/include --param=min-pagesize=0 -Wno-array-bounds
+ 
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include $(XOSERA_M68K_API)/common_xosera_m68k.mk
+ 
+ include ../common_serial.mk
+diff --git a/software/sound_test/Makefile b/software/sound_test/Makefile
+index 12a009b..ccb24b9 100644
+--- a/software/sound_test/Makefile
++++ b/software/sound_test/Makefile
+@@ -3,6 +3,7 @@ PROGRAM=sound_test
+ SOURCES=main.c
+ EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
+ 
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include $(XOSERA_M68K_API)/common_xosera_m68k.mk
+ 
+ include ../common_serial.mk
+\ No newline at end of file
+diff --git a/software/tetris/Makefile b/software/tetris/Makefile
+index 04183cf..6dd8503 100644
+--- a/software/tetris/Makefile
++++ b/software/tetris/Makefile
+@@ -5,6 +5,7 @@ MOUSE_LIB=../libikbd_mouse
+ EXTRA_LIBS=$(MOUSE_LIB)/libikbd_mouse.a
+ EXTRA_CFLAGS+=-I$(MOUSE_LIB)/include --param=min-pagesize=0 -Wno-array-bounds
+ 
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include $(XOSERA_M68K_API)/common_xosera_m68k.mk
+ 
+ include ../common_serial.mk
+\ No newline at end of file
+diff --git a/software/x3d/Makefile b/software/x3d/Makefile
+index 6a30a7e..b6ff472 100644
+--- a/software/x3d/Makefile
++++ b/software/x3d/Makefile
+@@ -3,6 +3,7 @@ PROGRAM=x3d
+ SOURCES=main.c xclock_gfx.c
+ EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
+ 
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include $(XOSERA_M68K_API)/common_xosera_m68k.mk
+ 
+ include ../common_serial.mk
+\ No newline at end of file
+diff --git a/software/xclock/Makefile b/software/xclock/Makefile
+index a502143..e2daf37 100644
+--- a/software/xclock/Makefile
++++ b/software/xclock/Makefile
+@@ -4,5 +4,6 @@ SOURCES=main.c xclock_gfx.c xclock_log.c rosco_i2c.c rosco_rtc_ee.c rosco_ds18b2
+ EXTRA_LIBS=-lsdfat
+ EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
+ 
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include $(XOSERA_M68K_API)/common_xosera_m68k.mk
+ include ../common_serial.mk
+\ No newline at end of file
+diff --git a/software/xlife/Makefile b/software/xlife/Makefile
+index d31de99..502dc88 100644
+--- a/software/xlife/Makefile
++++ b/software/xlife/Makefile
+@@ -4,6 +4,7 @@ SOURCES=main.c xclock_gfx.c
+ EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
+ EXTRA_LIBS=-lsdfat
+ 
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include $(XOSERA_M68K_API)/common_xosera_m68k.mk
+ 
+ PORT     := /dev/cu.usbserial-2130
+diff --git a/software/xtest/Makefile b/software/xtest/Makefile
+index e48eb09..4d3d99b 100644
+--- a/software/xtest/Makefile
++++ b/software/xtest/Makefile
+@@ -4,6 +4,7 @@ SOURCES=kmain.c ikbd_tsr_resident.S
+ EXTRA_LIBS=-lsdfat
+ EXTRA_CFLAGS+=--param=min-pagesize=0 -Wno-array-bounds
+ 
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include $(XOSERA_M68K_API)/common_xosera_m68k.mk
+ 
+ SERIAL = /dev/tty.usbserial-2130
+diff --git a/software/xview/Makefile b/software/xview/Makefile
+index 5d9144b..20850dc 100644
+--- a/software/xview/Makefile
++++ b/software/xview/Makefile
+@@ -4,5 +4,6 @@ SOURCES=xview.c xra_view.c rosco_args.c
+ EXTRA_LIBS=-lsdfat
+ EXTRA_CFLAGS+=-DFATFS_INC_TIME_DATE_SUPPORT=1 --param=min-pagesize=0 -Wno-array-bounds
+ 
++SERIAL_LDSCRIPT=$(ROSCO_M68K_DIR)/code/software/libs/build/lib/ld/serial/hugerom_rosco_m68k_program.ld
+ include $(XOSERA_M68K_API)/common_xosera_m68k.mk
+ include ../common_serial.mk

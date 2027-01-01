@@ -150,7 +150,8 @@ void xtui_init(void) {
 
 void xtui_shutdown(void) {
     restore_box_glyphs();
-    out_str("\033c\x1b[0;37;40m\x1b[2J\x1b[H");
+    out_str(init_was_60 ? "\x1b)\x1b[0;37;40m\x1b[?7h\x1b[?25h\x1b[2J\x1b[1;1H"
+                        : "\x1b(\x1b[0;37;40m\x1b[?7h\x1b[?25h\x1b[2J\x1b[1;1H");
 }
 
 uint8_t xtui_cols(void) {

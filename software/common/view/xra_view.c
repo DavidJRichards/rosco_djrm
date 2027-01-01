@@ -136,7 +136,7 @@ xra_view_status_t xra_view_file(const char *full_path) {
     xwait_vblank();
     xreg_setw(PA_GFX_CTRL, 0x0065);
 
-    (void)mcReadchar();
+    (void)mcInputchar();
     xra_restore_text_console(orig_width, orig_tile_ctrl);
     return XRA_VIEW_OK;
 }

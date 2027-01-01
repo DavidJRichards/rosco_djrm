@@ -41,8 +41,8 @@ ROM_LIB_DIR  := $(ROSCO_M68K_DIR)/code/software/libs/build/lib
 ROM_LIBS     := $(filter-out -lstart_serial,$(LIBS))
 ALL_ROM_OBJS := $(sort rom_start.o $(OBJECTS))
 
-rom_start.o: rom_start.S
-	$(AS) $(ASFLAGS) -o $@ $<
+rom_start.o: rom_start.S mem_map.h
+	$(CC) -c -mcpu=68030 -march=68030 -I. -o $@ $<
 
 xtui_rom.elf: $(ALL_ROM_OBJS) xtui_rom.ld
 	$(CC) $(CFLAGS) -nostdlib -L$(ROM_LIB_DIR) -L$(XOSERA_M68K_API) \

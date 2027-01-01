@@ -51,20 +51,16 @@ static int xview_media_read(uint32_t sector, uint8_t *buffer, uint32_t sector_co
 int kmain(void) {
     int argc = 0;
     char **argv = NULL;
+    char arg_path[96] = "";
     if (rosco_get_args(&argc, &argv) && argc >= 2 && argv[1][0] != '\0') {
-        const xtui_rom_api_t *rom = xtui_rom_get_api();
-        if (rom)
-            (void)rom->view_xra_file(argv[1]);
-        else
-            (void)xra_view_file(argv[1]);
-        return 0;
+        strncpy(arg_path, argv[1], sizeof(arg_path) - 1);
+        arg_path[sizeof(arg_path) - 1] = '\0';
     }
 
     xv_prep();
 
     if (!SD_check_support()) {
         printf("Error: SD card not supported.\r\n");
-        _WARM_BOOT();
         return 1;
     }
 
@@ -75,10 +71,15 @@ int kmain(void) {
     if (!mounted) {
         mounted = SD_FAT_initialize();
     }
+    *(volatile uint8_t *)0x00F0000BUL = 0x08U;
     if (!mounted) {
         printf("Error: SD card init failed.\r\n");
-        _WARM_BOOT();
         return 1;
+    }
+
+    if (arg_path[0] != '\0') {
+        (void)xra_view_file(arg_path);
+        return 0;
     }
 
     uint16_t orig_width = xosera_vid_width();
@@ -181,6 +182,5 @@ int kmain(void) {
     }
 
     xra_restore_text_console(orig_width, orig_tile_ctrl);
-    _WARM_BOOT();
     return 0;
 }
