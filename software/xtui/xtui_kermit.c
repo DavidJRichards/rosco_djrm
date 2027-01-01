@@ -195,7 +195,6 @@ static void kermit_drain_input(void) {
         }
         return;
     }
-    kermit_drain_input();
 }
 
 static int duart_rx_byte(void) {
@@ -385,8 +384,8 @@ static uint32_t kermit_receive(uint32_t dest_addr, char *filename_out, uint32_t 
 }
 
 bool xtui_kermit_get(const char *target_dir) {
+    kermit_xport = XTUI_KERMIT_XPORT_SERIAL;
     draw_kermit_banner("E-Kermit Receive", "Send file from host now (115200 8N1)...", "Press [Esc] on IKBD to abort");
-
     kermit_drain_input();
 
     static char fname[64];
@@ -479,6 +478,8 @@ extern uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *d
 extern uint32_t read_by_cluster(uint32_t cluster, uint32_t file_size, uint8_t *dst, uint32_t max_bytes);
 
 bool xtui_kermit_send(const char *full_path, const char *short_name, uint32_t cluster, uint32_t file_size) {
+    kermit_xport = XTUI_KERMIT_XPORT_SERIAL;
+    kermit_drain_input();
     draw_kermit_banner("E-Kermit Send", "Reading file from SD card...", short_name);
 
     uint8_t *stage = (uint8_t *)KERMIT_STAGE_ADDR;

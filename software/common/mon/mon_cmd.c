@@ -303,6 +303,45 @@ static void cmd_scan(char *args) {
     e68Println(found == 0 ? "No active addresses found (all returned BERR)." : "Scan complete.");
 }
 
+extern void mon_exec_with_return(uint32_t addr);
+
+__asm__(".text\n\t"
+        ".align 2\n\t"
+        "mon_exec_with_return:\n\t"
+        "   move.l  4(%sp), %a0\n\t"
+        "   movem.l %d2-%d7/%a2-%a6, -(%sp)\n\t"
+        "   move.l  %sp, mon_saved_sp\n\t"
+        "   move.l  %sp, %a1\n\t"
+        "   lea.l   mon_saved_stk, %a2\n\t"
+        "   moveq   #63, %d0\n\t"
+        "1: move.l  (%a1)+, (%a2)+\n\t"
+        "   dbra    %d0, 1b\n\t"
+        "   move.l  0x00000490, %d0\n\t"
+        "   move.l  %d0, mon_saved_efp_exit\n\t"
+        "   lea.l   .mon_prog_exit(%pc), %a1\n\t"
+        "   move.l  %a1, 0x00000490\n\t"
+        "   jmp     (%a0)\n\t"
+        ".mon_prog_exit:\n\t"
+        "   move.l  mon_saved_efp_exit, %d0\n\t"
+        "   move.l  %d0, 0x00000490\n\t"
+        "   move.l  mon_saved_sp, %sp\n\t"
+        "   move.l  %sp, %a1\n\t"
+        "   lea.l   mon_saved_stk, %a2\n\t"
+        "   moveq   #63, %d0\n\t"
+        "2: move.l  (%a2)+, (%a1)+\n\t"
+        "   dbra    %d0, 2b\n\t"
+        "   movem.l (%sp)+, %d2-%d7/%a2-%a6\n\t"
+        "   rts\n\t"
+        ".bss\n\t"
+        ".align 2\n\t"
+        "mon_saved_sp:\n\t"
+        "   .long 0\n\t"
+        "mon_saved_efp_exit:\n\t"
+        "   .long 0\n\t"
+        "mon_saved_stk:\n\t"
+        "   .space 256\n\t"
+        ".text\n\t");
+
 static void cmd_go(uint32_t default_addr, char *args) {
     uint32_t addr = default_addr;
     char *trimmed = skip_spaces(args);
@@ -330,8 +369,7 @@ static void cmd_go(uint32_t default_addr, char *args) {
     print_hex32(addr);
     e68Println("...");
     flush_caches();
-    void (*entry)(void) = (void (*)(void))addr;
-    entry();
+    mon_exec_with_return(addr);
     e68Println("Returned to monitor.");
 }
 
@@ -608,9 +646,9 @@ bool mon_exec_line(mon_state_t *st, char *line) {
             }
             fname[fn_len] = '\0';
             char *run_args = skip_spaces(rest);
-            rosco_set_args_from_cmdline(fname, run_args);
             if (load_sd_binary(fname, (uint32_t)ROSCO_STAGE_ADDR)) {
                 char empty_arg[1] = "";
+                rosco_set_args_from_cmdline(fname, run_args);
                 cmd_go((uint32_t)ROSCO_STAGE_ADDR, empty_arg);
             }
         }

@@ -534,6 +534,7 @@ void kmain(void) {
         *vec24 = tsr_base + off_irq2;
         *vec26 = tsr_base + off_irq2;
         *vec_tick = tsr_base + off_irq3;
+        *(volatile uint8_t *)0x00F0000BUL = 0x08; /* DUART_IMR: Re-enable 100Hz Counter/Timer IRQ3! */
         flush_icache_safe();
 
         /* Set CPU SR IPL mask to 1 so IRQ2 (RTC) and IRQ3 (100Hz) are active */

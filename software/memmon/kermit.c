@@ -48,7 +48,7 @@ static int duart_rx_byte(void) {
 
 static void console_only_putchar(char c) {
     while ((*DUART_SRA_REG & 0x04U) == 0) {
-    }                      /* Let any active Kermit TX byte finish */
+    } /* Let any active Kermit TX byte finish */
     *DUART_CRA_REG = 0x08; /* Disable DUART TX so serial stays silent */
     mcPrintchar(c);        /* Render on Xosera XANSI display only */
     *DUART_CRA_REG = 0x04; /* Re-enable DUART TX */

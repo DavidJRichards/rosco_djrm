@@ -11,24 +11,25 @@ typedef unsigned char volatile __pdata UINT8PV;
 /*  sbit are bit addressable, others are byte addressable */
 
 /*  System Registers  */
-SFR(PSW, 0xD0);          // program status word
-SBIT(CY, 0xD0, 7);       // carry flag
-SBIT(AC, 0xD0, 6);       // auxiliary carry flag
-SBIT(F0, 0xD0, 5);       // bit addressable general purpose flag 0
-SBIT(RS1, 0xD0, 4);      // register R0-R7 bank selection high bit
-SBIT(RS0, 0xD0, 3);      // register R0-R7 bank selection low bit
-#define MASK_PSW_RS 0x18 // bit mask of register R0-R7 bank selection
-                         // RS1 & RS0: register R0-R7 bank selection
-                         //    00 - bank 0, R0-R7 @ address 0x00-0x07
-                         //    01 - bank 1, R0-R7 @ address 0x08-0x0F
-                         //    10 - bank 2, R0-R7 @ address 0x10-0x17
-                         //    11 - bank 3, R0-R7 @ address 0x18-0x1F
-SBIT(OV, 0xD0, 2);       // overflow flag
-SBIT(F1, 0xD0, 1);       // bit addressable general purpose flag 1
-SBIT(P, 0xD0, 0);        // ReadOnly: parity flag
-SFR(ACC, 0xE0);          // accumulator
-SFR(B, 0xF0);            // general purpose register B
-SFR(SP, 0x81);           // stack pointer
+SFR(PSW, 0xD0);     // program status word
+SBIT(CY, 0xD0, 7);  // carry flag
+SBIT(AC, 0xD0, 6);  // auxiliary carry flag
+SBIT(F0, 0xD0, 5);  // bit addressable general purpose flag 0
+SBIT(RS1, 0xD0, 4); // register R0-R7 bank selection high bit
+SBIT(RS0, 0xD0, 3); // register R0-R7 bank selection low bit
+#define MASK_PSW_RS                                                                                                    \
+    0x18           // bit mask of register R0-R7 bank selection
+                   // RS1 & RS0: register R0-R7 bank selection
+                   //    00 - bank 0, R0-R7 @ address 0x00-0x07
+                   //    01 - bank 1, R0-R7 @ address 0x08-0x0F
+                   //    10 - bank 2, R0-R7 @ address 0x10-0x17
+                   //    11 - bank 3, R0-R7 @ address 0x18-0x1F
+SBIT(OV, 0xD0, 2); // overflow flag
+SBIT(F1, 0xD0, 1); // bit addressable general purpose flag 1
+SBIT(P, 0xD0, 0);  // ReadOnly: parity flag
+SFR(ACC, 0xE0);    // accumulator
+SFR(B, 0xF0);      // general purpose register B
+SFR(SP, 0x81);     // stack pointer
 // sfr16 DPTR          = 0x82;         // DPTR pointer, little-endian
 SFR(DPL, 0x82);      // data pointer low
 SFR(DPH, 0x83);      // data pointer high

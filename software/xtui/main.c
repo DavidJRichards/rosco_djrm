@@ -243,7 +243,7 @@ static bool copy_sd_file(int src_part, const char *src_path, const dir_entry_t *
     return true;
 }
 
-static void run_sd_binary(int part, const char *full_path, const dir_entry_t *ent) {
+static void run_sd_binary(int part, const char *full_path, const dir_entry_t *ent, const char *cmd_args) {
     uint8_t *load_addr = (uint8_t *)XTUI_STAGE_ADDR;
     uint32_t max_bytes = XTUI_STAGE_MAX_BYTES;
     uint32_t total = 0;
@@ -269,12 +269,18 @@ static void run_sd_binary(int part, const char *full_path, const dir_entry_t *en
     }
 
     bool was_60 = (xtui_rows() == 60);
-    (void)was_60;
+    ensure_pane_part(0);
     xtui_shutdown();
+    rosco_set_args_from_cmdline(ent ? ent->name : full_path, cmd_args ? cmd_args : "");
     launch_and_return(load_addr);
     while (mcCheckInput()) {
         (void)mcInputchar();
     }
+    printf("\033c");
+    if (was_60) {
+        printf("\033)\033[2J\033[H");
+    }
+    xtui_init();
 }
 
 static FL_DIR dirstat;
@@ -1108,8 +1114,39 @@ static void set_remote_title_from_pwd(const char *pwd) {
     }
 }
 
+static void load_xtui_cfg(void) {
+    ensure_pane_part(0);
+    FILE *f = open_sd_file("/XTUI.CFG", "rb");
+    if (!f) return;
+    char buf[64];
+    int n = fl_fread(buf, 1, sizeof(buf) - 1, f);
+    fl_fclose(f);
+    if (n <= 0) return;
+    buf[n] = '\0';
+    for (int i = 0; buf[i] != '\0'; i++) {
+        if (buf[i] == '\r' || buf[i] == '\n') {
+            buf[i] = '\0';
+            break;
+        }
+    }
+    if (buf[0] != '\0') {
+        strncpy(remote_host_addr, buf, sizeof(remote_host_addr) - 1);
+        remote_host_addr[sizeof(remote_host_addr) - 1] = '\0';
+    }
+}
+
+static void save_xtui_cfg(void) {
+    ensure_pane_part(0);
+    FILE *f = open_sd_file("/XTUI.CFG", "wb");
+    if (!f) return;
+    fl_fwrite(remote_host_addr, 1, (int)strlen(remote_host_addr), f);
+    fl_fwrite("\n", 1, 1, f);
+    fl_fclose(f);
+}
+
 void kmain(void) {
     xtui_init();
+    load_xtui_cfg();
 
     uint8_t cols = xtui_cols();
     uint8_t rows = xtui_rows();
@@ -1316,14 +1353,18 @@ void kmain(void) {
                 right_list.top_index = 0;
                 right_list.sel_index = 0;
             } else {
-                char host_buf[32] = "";
-                if (xtui_input_box("Kermit Remote Host", "Blank=Serial, or host IP:port:", host_buf,
-                                   sizeof(host_buf))) {
+                char host_buf[32];
+                strncpy(host_buf, remote_host_addr, sizeof(host_buf) - 1);
+                host_buf[sizeof(host_buf) - 1] = '\0';
+                if (xtui_input_box("Kermit Remote Host", "IP:port (blank=Serial):", host_buf, sizeof(host_buf))) {
                     bool xport_ok = true;
                     if (host_buf[0] != '\0') {
                         if (xtui_kermit_tcp_connect(host_buf)) {
-                            strncpy(remote_host_addr, host_buf, sizeof(remote_host_addr) - 1);
-                            remote_host_addr[sizeof(remote_host_addr) - 1] = '\0';
+                            if (strcmp(remote_host_addr, host_buf) != 0) {
+                                strncpy(remote_host_addr, host_buf, sizeof(remote_host_addr) - 1);
+                                remote_host_addr[sizeof(remote_host_addr) - 1] = '\0';
+                                save_xtui_cfg();
+                            }
                         } else {
                             xtui_message_box("TCP Connect Error", "Cannot connect W5500 to:", host_buf);
                             xport_ok = false;
@@ -1680,12 +1721,12 @@ void kmain(void) {
                     build_child_path(path, sizeof(path), src_dp->path, sel->name);
                     char args_buf[128] = "";
                     if (xtui_input_box("Run Binary", "Arguments (blank for none):", args_buf, sizeof(args_buf))) {
-                        rosco_set_args_from_cmdline(sel->name, args_buf);
-                        run_sd_binary(src_dp->part, path, sel);
+                        run_sd_binary(src_dp->part, path, sel, args_buf);
                         load_dir_pane(&left_pane);
                         load_dir_pane(&right_pane);
                         left_list.item_count = left_pane.count;
                         if (view_mode == VIEW_DIR) right_list.item_count = right_pane.count;
+                        continue;
                     }
                 }
             }
@@ -1746,8 +1787,7 @@ void kmain(void) {
                         right_list.top_index = 0;
                         right_list.sel_index = 0;
                     } else if (has_ext_ci(sel->name, "BIN")) {
-                        rosco_set_args_from_cmdline(sel->name, "");
-                        run_sd_binary(dp->part, path, sel);
+                        run_sd_binary(dp->part, path, sel, "");
                         load_dir_pane(&left_pane);
                         load_dir_pane(&right_pane);
                         left_list.item_count = left_pane.count;

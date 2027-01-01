@@ -3,10 +3,11 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "mem_map.h"
 
-#define XTUI_ROM_BASE_ADDR 0x00E70000UL
-#define XTUI_ROM_MAGIC 0x58545549UL /* "XTUI" */
-#define XTUI_ROM_TABLE_ADDR 0x00E70008UL
+#define XTUI_ROM_BASE_ADDR ROSCO_XTUI_ROM_BASE_ADDR
+#define XTUI_ROM_TABLE_ADDR ROSCO_XTUI_ROM_API_ADDR
+#define XTUI_ROM_MAGIC 0x58545549UL       /* "XTUI" */
 #define XTUI_ROM_API_MAGIC 0x58415049UL   /* "XAPI" */
 #define XTUI_ROM_API_VERSION 0x00010000UL /* v1.0 */
 

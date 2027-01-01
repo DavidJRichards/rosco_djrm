@@ -3,8 +3,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "mem_map.h"
 
-#define ROSCO_ARGS_ADDR 0x00000500UL
 #define ROSCO_ARGS_MAGIC 0x41524753UL /* "ARGS" */
 #define ROSCO_MAX_ARGC 16
 #define ROSCO_ARGS_POOL 256

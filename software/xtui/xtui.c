@@ -150,7 +150,7 @@ void xtui_init(void) {
 
 void xtui_shutdown(void) {
     restore_box_glyphs();
-    out_str(init_was_60 ? "\x1b)\x1b[0m\x1b[?7h\x1b[?25h\x1b[2J\x1b[H" : "\x1b(\x1b[0m\x1b[?7h\x1b[?25h\x1b[2J\x1b[H");
+    out_str("\033c\x1b[0;37;40m\x1b[2J\x1b[H");
 }
 
 uint8_t xtui_cols(void) {
@@ -436,7 +436,7 @@ bool xtui_input_box(const char *title, const char *prompt, char *buf, int max_le
             uint8_t ch = (uint8_t)ev.ch;
             if ((ch == 0x08 || ch == 0x7F) && len > 0) {
                 buf[--len] = '\0';
-            } else if (ch >= 32 && ch < 127 && ch != '/' && ch != '\\' && len + 1 < max_len) {
+            } else if (ch >= 32 && ch < 127 && len + 1 < max_len) {
                 buf[len++] = (char)ch;
                 buf[len] = '\0';
             }

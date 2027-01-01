@@ -80,12 +80,14 @@ int kmain(void) {
     int argc = 0;
     char **argv = NULL;
     char path[96] = "";
+    char scr_arg[16] = "";
     if (rosco_get_args(&argc, &argv) && argc >= 2 && argv[1][0] != '\0') {
         strncpy(path, argv[1], sizeof(path) - 1);
         path[sizeof(path) - 1] = '\0';
-    } else {
-        mcPrint("File to edit: ");
-        read_line(path, sizeof(path));
+        if (argc >= 3 && argv[2][0] != '\0') {
+            strncpy(scr_arg, argv[2], sizeof(scr_arg) - 1);
+            scr_arg[sizeof(scr_arg) - 1] = '\0';
+        }
     }
 
     if (!SD_check_support() || !SD_FAT_initialize()) {
@@ -99,9 +101,16 @@ int kmain(void) {
     mcPrint("\x1b[0;37;40m\x1b[2J\x1b[H");
     mcPrint("rosco_m68k Multi-Purpose Editor (Text & FORTH .SCR)\r\n");
     mcPrint("====================================================\r\n");
-    mcPrint("File path (default /FORTH.SCR): ");
 
-    read_line(path, sizeof(path));
+    if (path[0] != '\0') {
+        mcPrint("Opening: ");
+        mcPrint(path);
+        mcPrint("\r\n");
+    } else {
+        mcPrint("File path (default /FORTH.SCR): ");
+        read_line(path, sizeof(path));
+    }
+
     if (path[0] == '\0') {
         strcpy(path, "/FORTH.SCR");
     } else if (path[0] != '/') {
@@ -110,25 +119,19 @@ int kmain(void) {
         strcpy(path, tmp);
     }
 
-    const xtui_rom_api_t *rom = xtui_rom_get_api();
-    if (rom) {
-        mcPrint("[Using XTUI ROM API v1.0]\r\n");
-    }
-
     if (has_scr_ext(path)) {
-        mcPrint("FORTH Screen # (default 1): ");
-        char num_str[16];
-        read_line(num_str, sizeof(num_str));
-        uint16_t scr = (num_str[0] != '\0') ? (uint16_t)atoi(num_str) : 1U;
-        if (rom)
-            rom->edit_forth_screen(path, scr);
-        else
-            forth_screen_editor_file(path, scr);
+        uint16_t scr = 1U;
+        if (scr_arg[0] != '\0') {
+            scr = (uint16_t)atoi(scr_arg);
+        } else {
+            mcPrint("FORTH Screen # (default 1): ");
+            char num_str[16];
+            read_line(num_str, sizeof(num_str));
+            scr = (num_str[0] != '\0') ? (uint16_t)atoi(num_str) : 1U;
+        }
+        forth_screen_editor_file(path, scr);
     } else {
-        if (rom)
-            (void)rom->edit_text_file(path, cols, rows);
-        else
-            (void)xedit_text_file(path, cols, rows);
+        (void)xedit_text_file(path, cols, rows);
     }
 
     return 0;
